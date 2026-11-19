@@ -177,7 +177,7 @@ Singleton {
 
     // ---- Cover art: remote covers are cached locally so the quantizer can read them.
 
-    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/afterglow/art"
+    readonly property string cacheDir: Platform.cacheDir + "/art"
     property string localArt: ""
 
     function hash(s) {
@@ -203,17 +203,19 @@ Singleton {
         const url = artUrl;
         if (url === "") { localArt = ""; return; }
         const remote = url.startsWith("http");
-        const file = url.startsWith("file://") ? decodeURIComponent(url.slice(7)) : url.startsWith("/") ? url : "";
+        const file = url.startsWith("file://") ? Platform.urlPath(url) : Platform.isAbs(url) ? url : "";
         if (!remote && !file) { localArt = url; return; }
         // Already ours (a cover from the history or the queue).
-        if (file.startsWith(cacheDir + "/")) { localArt = "file://" + file; return; }
-        localArt = remote ? "" : "file://" + file;
+        if (Platform.slashes(file).startsWith(cacheDir + "/")) { localArt = Platform.fileUrl(file); return; }
+        localArt = remote ? "" : Platform.fileUrl(file);
         // A player's file may be reused for another cover: its time stamp goes in the name.
         const get = remote ? 'curl -sfL --retry 2 --max-time 15 -o "$dst.part" "$3" && mv "$dst.part" "$dst"'
                            : 'cp "$3" "$dst.part" && mv "$dst.part" "$dst"';
         artComp.createObject(root, {
             url,
-            command: ["sh", "-c", Cache.pruneFn +
+            command: Platform.windows
+                ? Platform.sys(["cache-art", cacheDir, cacheDir + "/" + hash(url), remote ? url : file, String(Cache.limitBytes(Config.artCacheMB))])
+                : ["sh", "-c", Cache.pruneFn +
                 'mkdir -p "$1" || exit 1; dst="$2"; ' + (remote ? '' : 'dst="$2-$(stat -c %Y "$3" 2>/dev/null || echo 0)"; ') +
                 '[ -s "$dst" ] || { ' + get + '; } || exit 1; touch "$dst"; prune "$1" "$4"; echo "$dst"',
                 "sh", cacheDir, cacheDir + "/" + hash(url), remote ? url : file, String(Cache.limitBytes(Config.artCacheMB))],
@@ -228,7 +230,7 @@ Singleton {
             property string out: ""
             stdout: SplitParser { onRead: line => ap.out = line.trim() }
             onExited: code => {
-                if (code === 0 && ap.out.startsWith("/") && ap.url === root.artUrl) root.localArt = "file://" + ap.out;
+                if (code === 0 && Platform.isAbs(ap.out) && ap.url === root.artUrl) root.localArt = Platform.fileUrl(ap.out);
                 Qt.callLater(ap.destroy);
             }
         }

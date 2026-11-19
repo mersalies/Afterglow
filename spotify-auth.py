@@ -32,7 +32,11 @@ SCOPES = " ".join([
     "user-library-read",
     "user-library-modify",
 ])
-CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "afterglow")
+# Same folder as Platform.configDir in the QML: %APPDATA%\\afterglow on Windows.
+if os.name == "nt":
+    CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/AppData/Roaming"), "afterglow")
+else:
+    CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "afterglow")
 STORE = os.path.join(CONFIG_DIR, "spotify.json")
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>Afterglow</title>
@@ -111,7 +115,10 @@ def login(client_id):
     except OSError:
         fail(f"Порт {REDIRECT_PORT} занят, закрой то, что его держит, и попробуй снова")
     server.timeout = 180
-    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if os.name == "nt":
+        os.startfile(url)
+    else:
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.time() + 180
     while not result and time.time() < deadline:
         server.handle_request()

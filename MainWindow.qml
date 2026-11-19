@@ -122,7 +122,8 @@ FloatingWindow {
         // Drag anywhere on the empty field to move a floating window.
         MouseArea {
             anchors.fill: parent
-            onPressed: win.startSystemMove()
+            // Not as the desktop wallpaper: that one stays where it is.
+            onPressed: if (!Platform.wallpaper) win.startSystemMove()
             // Swallow stray wheel events (volume lives on the transport bar only).
             onWheel: e => e.accepted = true
         }

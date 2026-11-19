@@ -29,7 +29,7 @@ Singleton {
     readonly property bool enabled: Config.videoBackground
     onEnabledChanged: if (enabled && status === "idle") debounce.restart()
 
-    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/afterglow"
+    readonly property string cacheDir: Platform.cacheDir
     readonly property string clipsDir: cacheDir + "/clips"
     // Video only (the backdrop is muted), no taller than the chosen quality.
     readonly property int quality: [144, 480, 720, 1080].includes(Config.clipQuality) ? Config.clipQuality : 480
@@ -149,6 +149,9 @@ Singleton {
     // ---- Download into the cache (or reuse), then play from disk
 
     function fetchCommand(id) {
+        if (Platform.windows)
+            return Platform.sys(["fetch", clipsDir, quality === 480 ? id : id + "-" + quality, "https://www.youtube.com/watch?v=" + id,
+                                 format, Config.youtubeCookies, String(Cache.limitBytes(Config.clipCacheMB)), "2M"]);
         return ["sh", "-c", Cache.pruneFn +
             'dir="$1"; id="$2"; vid="$6"; mkdir -p "$dir"; ' +
             'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); ' +
@@ -191,8 +194,8 @@ Singleton {
                 Qt.callLater(fetch.destroy);
                 if (root.fetchJob !== fetch) return;
                 root.fetchJob = null;
-                if (code === 0 && out.startsWith("/")) {
-                    root.streamUrl = "file://" + out;
+                if (code === 0 && Platform.isAbs(out)) {
+                    root.streamUrl = Platform.fileUrl(out);
                     root.status = "ready";
                 } else {
                     root.status = "none";
@@ -288,7 +291,7 @@ Singleton {
 
     Process {
         id: mkdir
-        command: ["mkdir", "-p", root.cacheDir]
+        command: Platform.mkdirCmd(root.cacheDir)
         onExited: file.writeAdapter()
     }
 }

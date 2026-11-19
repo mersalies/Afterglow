@@ -9,7 +9,8 @@ import Quickshell.Wayland
 PanelWindow {
     id: win
 
-    required property ShellScreen modelData
+    // A ShellScreen under Quickshell, a Qt screen under the Windows host.
+    required property var modelData
     screen: modelData
 
     anchors { top: true; bottom: true; left: true; right: true }

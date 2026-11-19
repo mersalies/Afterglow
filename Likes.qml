@@ -37,7 +37,7 @@ Singleton {
         }
     }
 
-    readonly property string dir: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/afterglow"
+    readonly property string dir: Platform.dataDir
     FileView {
         id: file
         path: root.dir + "/liked.json"
@@ -50,7 +50,7 @@ Singleton {
     }
     Process {
         id: mkdir
-        command: ["mkdir", "-p", root.dir]
+        command: Platform.mkdirCmd(root.dir)
         onExited: file.writeAdapter()
     }
 }

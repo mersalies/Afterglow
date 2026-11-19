@@ -6,3 +6,6 @@ src/
 # generated
 graphify-out/
 __pycache__/
+windows/build/
+windows/dist/
+windows/bin/

@@ -281,7 +281,7 @@ Singleton {
     // read once at start. (A live JsonAdapter re-read the file between rapid edits
     // and rolled them back.)
 
-    readonly property string dir: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/afterglow"
+    readonly property string dir: Platform.dataDir
     property bool loaded: false
     onItemsChanged: if (loaded) save.restart()
 
@@ -298,7 +298,7 @@ Singleton {
     Process {
         id: mkdir
         running: true
-        command: ["mkdir", "-p", root.dir]
+        command: Platform.mkdirCmd(root.dir)
     }
 
     Timer {

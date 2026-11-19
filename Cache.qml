@@ -3,13 +3,13 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Disk caches in ~/.cache/afterglow: music videos, track audio, cover art.
+// Disk caches in ~/.cache/afterglow (%LOCALAPPDATA%\\afterglow\\cache on Windows): music videos, track audio, cover art.
 // Each folder is kept under its size limit from the settings (oldest files go
 // first); usage is measured for the settings menu, and everything can be cleared.
 Singleton {
     id: root
 
-    readonly property string dir: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/afterglow"
+    readonly property string dir: Platform.cacheDir
 
     // MB in use, refreshed by measure()
     property real clipsMB: 0
@@ -32,7 +32,8 @@ Singleton {
 
     Process {
         id: du
-        command: ["sh", "-c", 'cd "$1" 2>/dev/null || exit 0; for d in clips audio art; do printf "%s %s\\n" "$d" "$(du -sb "$d" 2>/dev/null | cut -f1)"; done', "sh", root.dir]
+        command: Platform.windows ? Platform.sys(["measure", root.dir])
+            : ["sh", "-c", 'cd "$1" 2>/dev/null || exit 0; for d in clips audio art; do printf "%s %s\\n" "$d" "$(du -sb "$d" 2>/dev/null | cut -f1)"; done', "sh", root.dir]
         stdout: SplitParser {
             onRead: line => {
                 const [name, bytes] = line.split(" ");
@@ -49,7 +50,10 @@ Singleton {
     Process {
         id: pruner
         // Also sweeps downloads that were abandoned half-way (older than an hour).
-        command: ["sh", "-c", root.pruneFn + 'find "$1/clips" "$1/audio" "$1/art" -name "*.part*" -mmin +60 -delete 2>/dev/null; '
+        command: Platform.windows
+            ? Platform.sys(["prune", root.dir, String(root.limitBytes(Config.clipCacheMB)),
+                            String(root.limitBytes(Config.audioCacheMB)), String(root.limitBytes(Config.artCacheMB))])
+            : ["sh", "-c", root.pruneFn + 'find "$1/clips" "$1/audio" "$1/art" -name "*.part*" -mmin +60 -delete 2>/dev/null; '
                   + 'prune "$1/clips" "$2"; prune "$1/audio" "$3"; prune "$1/art" "$4"', "sh", root.dir,
                   String(root.limitBytes(Config.clipCacheMB)), String(root.limitBytes(Config.audioCacheMB)), String(root.limitBytes(Config.artCacheMB))]
         onExited: root.measure()
@@ -79,7 +83,8 @@ Singleton {
     function clear() { clearer.running = false; clearer.running = true; }
     Process {
         id: clearer
-        command: ["sh", "-c", 'rm -rf "$1/clips" "$1/audio" "$1/art"; mkdir -p "$1/clips" "$1/audio" "$1/art"', "sh", root.dir]
+        command: Platform.windows ? Platform.sys(["clear", root.dir])
+            : ["sh", "-c", 'rm -rf "$1/clips" "$1/audio" "$1/art"; mkdir -p "$1/clips" "$1/audio" "$1/art"', "sh", root.dir]
         onExited: {
             root.measure();
             Spotify.say("Кэш очищен");

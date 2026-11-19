@@ -31,7 +31,11 @@ def emit(d):
 
 # Covers and authors of SoundCloud pages, kept between runs: the library asks
 # for dozens at every start, and SoundCloud turns away a burst of them.
-META_FILE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "afterglow", "soundcloud.json")
+# Same folder as Platform.cacheDir in the QML: %LOCALAPPDATA%\\afterglow\\cache on Windows.
+if os.name == "nt":
+    META_FILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/AppData/Local"), "afterglow", "cache", "soundcloud.json")
+else:
+    META_FILE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "afterglow", "soundcloud.json")
 try:
     with open(META_FILE) as f:
         META = json.load(f)

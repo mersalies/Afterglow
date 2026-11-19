@@ -646,6 +646,20 @@ Glass {
                 spacing: 6
                 visible: root.tab === "player"
 
+                // Windows host: an ordinary window, or drawn on the desktop under the icons.
+                SettingHeading { visible: Platform.canWallpaper; text: "Где показывать" }
+                Segments {
+                    visible: Platform.canWallpaper
+                    width: parent.width
+                    options: [["window", "Окно"], ["wallpaper", "Обои рабочего стола"]]
+                    value: Platform.wallpaper ? "wallpaper" : "window"
+                    onPicked: v => Platform.setWallpaper(v === "wallpaper")
+                }
+                Note {
+                    visible: Platform.canWallpaper && Platform.wallpaper
+                    text: "В режиме обоев управление — из значка в трее, медиаклавишами и командами afterglow toggle / next / window."
+                }
+
                 SettingHeading { text: "Плеер по умолчанию" }
                 Note { text: "Когда ничего не играет, Afterglow показывает этот плеер, а кнопка Play запускает его." }
                 Chips {

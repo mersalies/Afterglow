@@ -8,7 +8,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/afterglow"
+    readonly property string dir: Platform.configDir
 
     property alias glowEnabled: adapter.glowEnabled
     property alias glowStrength: adapter.glowStrength
@@ -254,7 +254,7 @@ Singleton {
 
     Process {
         id: mkdir
-        command: ["mkdir", "-p", root.dir]
+        command: Platform.mkdirCmd(root.dir)
         onExited: file.writeAdapter()
     }
 }

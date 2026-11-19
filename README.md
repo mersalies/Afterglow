@@ -95,6 +95,10 @@ makepkg -si
 
 Запуск: `afterglow` или «Afterglow» в лаунчере приложений.
 
+**Windows:** тот же QML запускается хостом на PySide6 из `windows/` — как окно или как
+обои рабочего стола. Установка, сборка в `Afterglow.exe` и что пока не готово — в
+[windows/README.md](windows/README.md).
+
 ### Автозапуск
 
 Добавь в `~/.config/hypr/hyprland.lua`:
@@ -226,6 +230,8 @@ hl.bind(mainMod .. " + SHIFT + M", hl.dsp.exec_cmd("afterglow glow"))
 - `AppWindow.qml`: где окно Afterglow в Hyprland (монитор, рабочий стол); подсветка следует за ним.
 - `Glow.qml` + `shaders/edge.frag`: тонкая линия света по скруглённому контуру экрана в двух цветах обложки с мягким затуханием на стыках, пульсация от басов и искры с краёв на сильных долях (детектор в `Audio.qml`). Слой не перехватывает клики.
 - `MainWindow.qml`: окно приложения; блюр рабочего стола через ext-background-effect.
+- `Platform.qml`: всё, что зависит от системы (папки, команды, режим окна/обоев); на Linux отдаёт прежние shell-команды, на Windows — `sysutil.py`.
+- `windows/`: хост на PySide6, который подменяет модули Quickshell и запускает тот же `shell.qml` под Windows.
 
 Тексты есть не для всех треков, особенно русских: LRCLIB пополняется пользователями.
 

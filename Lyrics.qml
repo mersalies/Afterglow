@@ -54,7 +54,7 @@ Singleton {
         status = entry.lines.length ? "ready" : "none";
     }
 
-    readonly property string folder: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/afterglow/lyrics"
+    readonly property string folder: Platform.dataDir + "/lyrics"
     readonly property string ytmHelper: Quickshell.shellDir + "/lyrics-ytm.py"
 
     // Sources in order; each calls back with { synced, plain } (LRC text, plain
@@ -103,16 +103,17 @@ Singleton {
     function fromFolder(t, done) {
         const want = [norm(t.artist + t.title), norm(t.first + t.title), norm(t.first + t.clean),
                       norm(t.title), norm(t.clean)];
-        run(["sh", "-c", 'mkdir -p "$1"; find -L "$1" -maxdepth 3 -type f \\( -iname "*.lrc" -o -iname "*.txt" \\)', "sh", folder], text => {
+        run(Platform.windows ? Platform.sys(["find-lyrics", folder])
+            : ["sh", "-c", 'mkdir -p "$1"; find -L "$1" -maxdepth 3 -type f \\( -iname "*.lrc" -o -iname "*.txt" \\)', "sh", folder], text => {
             const files = text.split("\n").filter(f => f);
-            const name = f => norm(f.slice(f.lastIndexOf("/") + 1).replace(/\.(lrc|txt)$/i, ""));
+            const name = f => norm(Platform.baseName(f).replace(/\.(lrc|txt)$/i, ""));
             let hit = "";
             for (const w of want) {
                 hit = files.find(f => name(f) === w) || "";
                 if (hit) break;
             }
             if (!hit) { done(null); return; }
-            run(["cat", hit], body => done(/\[\d+:\d+(\.\d+)?\]/.test(body) ? { synced: body } : { plain: body }));
+            run(Platform.windows ? Platform.sys(["cat", hit]) : ["cat", hit], body => done(/\[\d+:\d+(\.\d+)?\]/.test(body) ? { synced: body } : { plain: body }));
         });
     }
 
@@ -195,7 +196,8 @@ Singleton {
     // ---- 4. YouTube Music through lyrics-ytm.py: often has Russian lyrics,
     // synced when the app shows them in time. Unofficial, may stop working.
     function fromYoutubeMusic(t, done) {
-        run(["timeout", "25", "python3", "-I", ytmHelper, t.artist, t.title], text => {
+        run(Platform.windows ? Platform.sys(["timeout", "25"].concat(Platform.py(ytmHelper, [t.artist, t.title], true)))
+                         : ["timeout", "25", "python3", "-I", ytmHelper, t.artist, t.title], text => {
             const lrc = /^\[\d+:\d+(\.\d+)?\]/m.test(text);
             done(text.trim() === "" ? null : lrc ? { synced: text } : { plain: text });
         });

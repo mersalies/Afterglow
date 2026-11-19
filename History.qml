@@ -7,7 +7,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string dir: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/afterglow"
+    readonly property string dir: Platform.dataDir
     readonly property int limit: 200
 
     // [{ title, artist, album, art, uri, source, at }]
@@ -75,7 +75,7 @@ Singleton {
 
     Process {
         id: mkdir
-        command: ["mkdir", "-p", root.dir]
+        command: Platform.mkdirCmd(root.dir)
         onExited: file.writeAdapter()
     }
 }

@@ -65,7 +65,7 @@ Singleton {
         setBusy(platform, true);
         const p = procComp.createObject(root, {
             platform,
-            command: ["python3", "-I", Catalog.helper, "picks", platform, JSON.stringify(s)]
+            command: Platform.py(Catalog.helper, ["picks", platform, JSON.stringify(s)], true)
         });
         p.running = true;
     }

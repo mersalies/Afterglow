@@ -22,7 +22,7 @@ Singleton {
     // when it is allowed to shine without the window.
     readonly property bool wanted: Player.isPlaying
         && (AppWindow.visibleNow || (Config.glowEnabled && !Config.glowFollowsWindow))
-    readonly property string confPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/afterglow-cava.conf"
+    readonly property string confPath: Platform.runtimeDir + "/afterglow-cava.conf"
 
     readonly property string conf: [
         "[general]",
@@ -51,7 +51,9 @@ Singleton {
     Process {
         id: cava
         running: root.wanted
-        command: ["sh", "-c", 'printf "%s" "$1" > "$2" && exec cava -p "$2"', "sh", root.conf, root.confPath]
+        // Windows: loopback capture in sysutil.py prints the same "v;v;...;" lines as cava.
+        command: Platform.windows ? Platform.sys(["spectrum", String(root.bars)], false)
+            : ["sh", "-c", 'printf "%s" "$1" > "$2" && exec cava -p "$2"', "sh", root.conf, root.confPath]
         stdout: SplitParser {
             onRead: line => {
                 const parts = line.split(";");

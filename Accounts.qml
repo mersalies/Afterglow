@@ -85,7 +85,7 @@ Singleton {
         scJob = null;
         if (!scName) { scStatus = "off"; scLikes = []; scSets = []; return; }
         scStatus = "checking";
-        scJob = libComp.createObject(root, { command: ["python3", "-I", Quickshell.shellDir + "/catalog.py", "library", "soundcloud", scName] });
+        scJob = libComp.createObject(root, { command: Platform.py(Quickshell.shellDir + "/catalog.py", ["library", "soundcloud", scName], true) });
         scJob.running = true;
     }
     Component {
@@ -115,7 +115,7 @@ Singleton {
     // answer as it comes ({ more: true } while tracks are still looked up), or
     // null when there was none.
     function scSet(url, cb) {
-        const p = setComp.createObject(root, { cb, command: ["python3", "-I", Quickshell.shellDir + "/catalog.py", "album", "soundcloud", url] });
+        const p = setComp.createObject(root, { cb, command: Platform.py(Quickshell.shellDir + "/catalog.py", ["album", "soundcloud", url], true) });
         p.running = true;
     }
     Component {

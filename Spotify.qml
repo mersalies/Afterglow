@@ -42,7 +42,7 @@ Singleton {
 
     Process {
         id: tokenProc
-        command: ["python3", root.helper, "token"]
+        command: Platform.py(root.helper, ["token"])
         property string out: ""
         stdout: SplitParser { onRead: line => tokenProc.out = line.trim() }
         onExited: code => {
@@ -86,7 +86,7 @@ Singleton {
 
     Process {
         id: loginProc
-        command: ["python3", root.helper, "login", Config.spotifyClientId]
+        command: Platform.py(root.helper, ["login", Config.spotifyClientId])
         property string err: ""
         stderr: SplitParser { onRead: line => loginProc.err += (loginProc.err ? "\n" : "") + line }
         onExited: code => {
@@ -114,7 +114,7 @@ Singleton {
 
     Process {
         id: logoutProc
-        command: ["python3", root.helper, "logout"]
+        command: Platform.py(root.helper, ["logout"])
     }
 
     // ---- Web API
@@ -207,7 +207,7 @@ Singleton {
     // once from disk, and the liked songs (thousands, dozens of requests) are only
     // fetched again when Spotify reports a different count or newest song.
 
-    readonly property string cachePath: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/afterglow/spotify.json"
+    readonly property string cachePath: Platform.cacheDir + "/spotify.json"
     property bool cacheLoaded: false
     FileView {
         id: cacheFile
@@ -238,7 +238,7 @@ Singleton {
     }
     Process {
         id: mkCacheDir
-        command: ["mkdir", "-p", root.cachePath.replace(/\/[^/]*$/, "")]
+        command: Platform.mkdirCmd(root.cachePath.replace(/\/[^/]*$/, ""))
         onExited: cacheFile.setText(JSON.stringify({ userId: root.userId, liked: root.liked, playlists: root.playlists,
                                                       albums: root.albums, blocked: root.blocked }))
     }
@@ -491,7 +491,8 @@ Singleton {
     }
     Process {
         id: launch
-        command: ["sh", "-c", "command -v spotify >/dev/null && (setsid spotify >/dev/null 2>&1 &) || xdg-open spotify: >/dev/null 2>&1 &"]
+        command: Platform.windows ? Platform.sys(["open", "spotify:"])
+            : ["sh", "-c", "command -v spotify >/dev/null && (setsid spotify >/dev/null 2>&1 &) || xdg-open spotify: >/dev/null 2>&1 &"]
     }
     Timer {
         id: devicePoll

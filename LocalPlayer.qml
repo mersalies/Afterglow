@@ -29,7 +29,7 @@ Singleton {
     signal ended
     signal failed(string why)
 
-    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/afterglow/audio"
+    readonly property string cacheDir: Platform.cacheDir + "/audio"
 
     Loader {
         id: holder
@@ -54,6 +54,9 @@ Singleton {
     // YouTube throttles single-stream downloads; 512K chunks over 8 connections cut
     // a typical track from ~20 s to ~7 s. `alt` is the fallback format for a retry.
     function fetchCommand(url, alt) {
+        if (Platform.windows)
+            return Platform.sys(["fetch", cacheDir, hash(url), url, alt ? "bestaudio/best" : "ba[ext=m4a]/ba/b",
+                                 Config.youtubeCookies, String(Cache.limitBytes(Config.audioCacheMB)), "512K", "--no-playlist"]);
         return ["sh", "-c", Cache.pruneFn +
             'dir="$1"; id="$2"; mkdir -p "$dir"; ' +
             'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); ' +
@@ -100,10 +103,10 @@ Singleton {
                 if (root.job !== fetch) return;
                 root.job = null;
                 if (forUri !== root.item?.uri) return;
-                if (code === 0 && out.startsWith("/")) {
+                if (code === 0 && Platform.isAbs(out)) {
                     root.status = "ready";
                     if (root.media) {
-                        root.media.source = "file://" + out;
+                        root.media.source = Platform.fileUrl(out);
                         root.media.play();
                     }
                 } else if (!retried && !/DRM protected/i.test(err)) {

@@ -4,7 +4,10 @@ import Quickshell
 
 // Visual tokens (see DESIGN.md). Hues always come from Player's cover palette.
 Singleton {
-    readonly property string font: "Adwaita Sans"
+    // Adwaita Sans on Linux; Windows has Segoe UI Variable (11) or Segoe UI (10).
+    readonly property string font: Platform.windows
+        ? (Qt.fontFamilies().includes("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI")
+        : "Adwaita Sans"
     // Display face for the centre-stage lyrics (bundled, SIL OFL).
     readonly property string bundledDisplay: displayLoader.status === FontLoader.Ready ? displayLoader.name : "C059"
     // The user's pick from the settings, else the bundled face.

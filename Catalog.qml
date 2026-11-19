@@ -100,7 +100,7 @@ Singleton {
     property var job: null
     function helperRun(args, t, cb) {
         if (job) job.running = false;
-        job = procComp.createObject(root, { ticket: t, cb, command: ["python3", "-I", helper].concat(args) });
+        job = procComp.createObject(root, { ticket: t, cb, command: Platform.py(helper, args, true) });
         job.running = true;
     }
     function fail(t) {
