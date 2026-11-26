@@ -221,6 +221,9 @@ Singleton {
     Connections {
         target: LocalPlayer
         function onEnded() { if (root.localActive) root.advance(); }
+        function onSubstituted(t) {
+            if (root.localActive) Spotify.say("«" + (t?.title ?? "") + "» на SoundCloud под DRM, играет с YouTube");
+        }
         function onFailed(why) {
             if (!root.localActive) return;
             console.warn("Afterglow: skipping", root.current?.uri, why);

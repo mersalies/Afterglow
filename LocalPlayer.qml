@@ -53,20 +53,46 @@ Singleton {
 
     // YouTube throttles single-stream downloads; 512K chunks over 8 connections cut
     // a typical track from ~20 s to ~7 s. `alt` is the fallback format for a retry.
+    // SoundCloud serves label tracks as encrypted HLS only ("DRM protected"), and
+    // yt-dlp cannot play those. For such a track the same song is fetched from
+    // YouTube instead (first search hit under 15 minutes), cached under the
+    // SoundCloud link's name so replays and prefetch find it.
+    property var fallbacks: ({})
+    function noteFallback(t) {
+        if (t && t.source === "soundcloud" && t.title && !(t.uri in fallbacks))
+            fallbacks[t.uri] = "ytsearch5:" + (t.artist ? t.artist + " " : "") + t.title;
+    }
+    signal substituted(var item)
+
+    // The retry also goes without browser cookies: a signed-in YouTube account is
+    // pushed onto SABR-only web clients, and when yt-dlp's JS challenge solver lags
+    // behind YouTube every format comes back "not available", while the same video
+    // downloads fine anonymously. Once a cookie-less retry has rescued a track the
+    // cookies are left out for the rest of the run, so no track waits for a doomed try.
+    property bool cookiesBroken: false
     function fetchCommand(url, alt) {
+        const fb = fallbacks[url] || "";
+        const cookies = alt || cookiesBroken ? "" : Config.youtubeCookies;
         if (Platform.windows)
             return Platform.sys(["fetch", cacheDir, hash(url), url, alt ? "bestaudio/best" : "ba[ext=m4a]/ba/b",
-                                 Config.youtubeCookies, String(Cache.limitBytes(Config.audioCacheMB)), "512K", "--no-playlist"]);
+                                 cookies, String(Cache.limitBytes(Config.audioCacheMB)), "512K", "--no-playlist"]
+                                .concat(fb ? ["--fallback=" + fb] : []));
         return ["sh", "-c", Cache.pruneFn +
             'dir="$1"; id="$2"; mkdir -p "$dir"; ' +
             'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); ' +
-            'if [ -z "$f" ]; then yt-dlp --no-warnings -q --no-playlist ${5:+--cookies-from-browser "$5"} -N 8 --http-chunk-size 512K -f "$4" -o "$dir/$id.%(ext)s" "$3" || exit 1; ' +
-            'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); fi; ' +
-            '[ -n "$f" ] || exit 1; touch "$f"; ' +
+            'if [ -z "$f" ]; then ' +
+            'if ! err=$(yt-dlp --no-warnings -q --no-playlist ${5:+--cookies-from-browser "$5"} -N 8 --http-chunk-size 512K -f "$4" -o "$dir/$id.%(ext)s" "$3" 2>&1 >/dev/null); then ' +
+            'case "$err" in *"DRM protected"*) [ -n "$7" ] || { echo "$err" >&2; exit 1; }; ' +
+            'yt-dlp --no-warnings -q --match-filter "duration<900" --max-downloads 1 -N 8 --http-chunk-size 512K -f "$4" -o "$dir/$id.%(ext)s" "$7" >/dev/null 2>&1; ' +
+            'rc=$?; [ $rc = 0 ] || [ $rc = 101 ] || { echo "$err" >&2; exit 1; }; echo "via youtube";; ' +
+            '*) echo "$err" >&2; exit 1;; esac; fi; ' +
+            'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); ' +
+            '[ -n "$f" ] || { echo "$err" >&2; exit 1; }; fi; ' +
+            'touch "$f"; ' +
             'prune "$dir" "$6"; ' +
             'echo "$f"',
-            "sh", cacheDir, hash(url), url, alt ? "bestaudio/best" : "ba[ext=m4a]/ba/b", Config.youtubeCookies,
-            String(Cache.limitBytes(Config.audioCacheMB))];
+            "sh", cacheDir, hash(url), url, alt ? "bestaudio/best" : "ba[ext=m4a]/ba/b", cookies,
+            String(Cache.limitBytes(Config.audioCacheMB)), fb];
     }
 
     // One download process per track: a new track never reuses the process of
@@ -76,6 +102,7 @@ Singleton {
         if (media) { media.stop(); media.source = ""; }
         if (job) job.running = false;
         item = it;
+        noteFallback(it);
         status = "loading";
         // Already downloading in the background: wait for it instead of racing it.
         waitForPre = pre.running && pre.uri === it.uri;
@@ -96,7 +123,8 @@ Singleton {
             property string forUri: ""
             property string err: ""
             property bool retried: false
-            stdout: SplitParser { onRead: line => fetch.out = line.trim() }
+            property bool viaYoutube: false
+            stdout: SplitParser { onRead: line => { if (line.trim() === "via youtube") fetch.viaYoutube = true; else fetch.out = line.trim(); } }
             stderr: SplitParser { onRead: line => fetch.err = line }
             onExited: code => {
                 Qt.callLater(fetch.destroy);
@@ -105,6 +133,11 @@ Singleton {
                 if (forUri !== root.item?.uri) return;
                 if (code === 0 && Platform.isAbs(out)) {
                     root.status = "ready";
+                    if (retried && Config.youtubeCookies && !root.cookiesBroken) {
+                        console.warn("Afterglow: downloads work without browser cookies only; leaving them out");
+                        root.cookiesBroken = true;
+                    }
+                    if (viaYoutube) root.substituted(root.item);
                     if (root.media) {
                         root.media.source = Platform.fileUrl(out);
                         root.media.play();
@@ -125,6 +158,7 @@ Singleton {
     // Warm the cache for what plays next, one download at a time.
     property var pending: []
     function prefetch(list) {
+        list.forEach(noteFallback);
         const want = list.filter(t => t && t.source !== "spotify").map(t => t.uri);
         pending = want.filter(u => u !== pre.uri);
         if (!pre.running) pre.next();

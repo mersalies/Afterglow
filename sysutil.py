@@ -102,17 +102,36 @@ def cached(d, ident):
 def cmd_fetch(d, ident, url, fmt, cookies, limit, chunk, *flags):
     mkdir(d)
     f = cached(d, ident)
+    err = ""
     if not f:
-        args = ["yt-dlp", "--no-warnings", "-q"]
-        if "--no-playlist" in flags:
-            args.append("--no-playlist")
+        # --fallback=QUERY: what to fetch instead when the link is DRM-locked
+        # (SoundCloud label tracks): the same song found on YouTube.
+        fallback = next((x[len("--fallback="):] for x in flags if x.startswith("--fallback=")), "")
+        base = ["yt-dlp", "--no-warnings", "-q"]
         if cookies:
-            args += ["--cookies-from-browser", cookies]
-        args += ["-N", "8", "--http-chunk-size", chunk, "-f", fmt, "-o", os.path.join(d, ident + ".%(ext)s"), url]
-        if subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW).returncode != 0:
-            return 1
+            base += ["--cookies-from-browser", cookies]
+        tail = ["-N", "8", "--http-chunk-size", chunk, "-f", fmt, "-o", os.path.join(d, ident + ".%(ext)s")]
+        args = base + (["--no-playlist"] if "--no-playlist" in flags else []) + tail + [url]
+        run = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             text=True, errors="replace", creationflags=NO_WINDOW)
+        err = (run.stderr or "").strip()
+        if run.returncode != 0:
+            if not (fallback and "DRM protected" in err):
+                sys.stderr.write(err + "\n")
+                return 1
+            # The search runs without cookies, for the same reason the QML retry does.
+            alt = subprocess.run(["yt-dlp", "--no-warnings", "-q", "--match-filter", "duration<900", "--max-downloads", "1"] + tail + [fallback],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 creationflags=NO_WINDOW)
+            if alt.returncode not in (0, 101):
+                sys.stderr.write(err + "\n")
+                return 1
+            if cached(d, ident):
+                out("via youtube")
         f = cached(d, ident)
     if not f:
+        if err:
+            sys.stderr.write(err + "\n")
         return 1
     touch(f)
     prune(d, int(limit))
