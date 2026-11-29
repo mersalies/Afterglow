@@ -148,10 +148,20 @@ Singleton {
 
     // ---- Download into the cache (or reuse), then play from disk
 
-    function fetchCommand(id) {
+    // Browser cookies only on the first try. With them yt-dlp is held to YouTube's
+    // web clients, which need its JS challenge solver; when the solver lags behind
+    // YouTube no format is left, while the same clip downloads fine anonymously.
+    // The backdrop is muted and public, so the retry goes without cookies, and once
+    // that has rescued a download (here or in LocalPlayer) cookies stay out.
+    function cookiesFor(retry) {
+        return retry || LocalPlayer.cookiesBroken ? "" : Config.youtubeCookies;
+    }
+
+    function fetchCommand(id, retry) {
+        const cookies = cookiesFor(retry);
         if (Platform.windows)
             return Platform.sys(["fetch", clipsDir, quality === 480 ? id : id + "-" + quality, "https://www.youtube.com/watch?v=" + id,
-                                 format, Config.youtubeCookies, String(Cache.limitBytes(Config.clipCacheMB)), "2M"]);
+                                 format, cookies, String(Cache.limitBytes(Config.clipCacheMB)), "2M"]);
         return ["sh", "-c", Cache.pruneFn +
             'dir="$1"; id="$2"; vid="$6"; mkdir -p "$dir"; ' +
             'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); ' +
@@ -160,8 +170,16 @@ Singleton {
             '[ -n "$f" ] || exit 1; touch "$f"; ' +
             'prune "$dir" "$5"; ' +
             'echo "$f"',
-            "sh", clipsDir, quality === 480 ? id : id + "-" + quality, format, Config.youtubeCookies,
+            "sh", clipsDir, quality === 480 ? id : id + "-" + quality, format, cookies,
             String(Cache.limitBytes(Config.clipCacheMB)), id];
+    }
+
+    // A download that failed with cookies and then worked without them.
+    function noteRescue() {
+        if (Config.youtubeCookies && !LocalPlayer.cookiesBroken) {
+            console.warn("Afterglow: clips download without browser cookies only; leaving them out");
+            LocalPlayer.cookiesBroken = true;
+        }
     }
 
     function use(c) {
@@ -170,8 +188,12 @@ Singleton {
         videoDuration = c.duration || 0;
         streamUrl = "";
         status = "loading";
+        startFetch(c.id, false);
+    }
+
+    function startFetch(id, retry) {
         if (fetchJob) fetchJob.running = false;
-        fetchJob = fetchComp.createObject(root, { command: fetchCommand(c.id) });
+        fetchJob = fetchComp.createObject(root, { videoId: id, retried: retry, command: fetchCommand(id, retry) });
         fetchJob.running = true;
     }
 
@@ -188,6 +210,8 @@ Singleton {
         id: fetchComp
         Process {
             id: fetch
+            property string videoId: ""
+            property bool retried: false
             property string out: ""
             stdout: SplitParser { onRead: line => fetch.out = line.trim() }
             onExited: code => {
@@ -195,8 +219,11 @@ Singleton {
                 if (root.fetchJob !== fetch) return;
                 root.fetchJob = null;
                 if (code === 0 && Platform.isAbs(out)) {
+                    if (retried) root.noteRescue();
                     root.streamUrl = Platform.fileUrl(out);
                     root.status = "ready";
+                } else if (!retried && root.cookiesFor(false) !== "" && videoId === root.videoId) {
+                    root.startFetch(videoId, true);
                 } else {
                     root.status = "none";
                 }
@@ -251,29 +278,51 @@ Singleton {
         }
     }
 
+    // Only a search that answered can say "no clip": a failed one (no network,
+    // yt-dlp broken) leaves the track to be looked up again when it plays.
     Process {
         id: prefetchSearch
         property var target: null
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const t = prefetchSearch.target;
-                if (!t) return;
-                const best = root.rank(root.parse(text), t.artist, t.title, t.length || 0)[0];
-                const k = root.keyFor(t.artist, t.title);
-                if (root.good(best)) {
-                    root.remember(k, best);
-                    prefetchFetch.command = root.fetchCommand(best.id);
-                    prefetchFetch.running = true;
-                } else {
-                    const picks = Object.assign({}, cache.picks);
-                    picks[k] = { none: true };
-                    cache.picks = picks;
-                }
+        property string found: ""
+        stdout: StdioCollector { onStreamFinished: prefetchSearch.found = text }
+        onExited: code => {
+            const t = prefetchSearch.target;
+            const text = prefetchSearch.found;
+            prefetchSearch.found = "";
+            if (!t || code !== 0) return;
+            let entries;
+            try { entries = JSON.parse(text).entries; } catch (e) { return; }
+            if (!Array.isArray(entries)) return;
+            const best = root.rank(entries, t.artist, t.title, t.length || 0)[0];
+            const k = root.keyFor(t.artist, t.title);
+            if (root.good(best)) {
+                root.remember(k, best);
+                prefetchFetch.videoId = best.id;
+                prefetchFetch.retried = false;
+                prefetchFetch.command = root.fetchCommand(best.id, false);
+                prefetchFetch.running = true;
+            } else {
+                const picks = Object.assign({}, cache.picks);
+                picks[k] = { none: true };
+                cache.picks = picks;
             }
         }
     }
 
-    Process { id: prefetchFetch }
+    Process {
+        id: prefetchFetch
+        property string videoId: ""
+        property bool retried: false
+        onExited: code => {
+            if (code === 0) {
+                if (retried) root.noteRescue();
+            } else if (!retried && root.cookiesFor(false) !== "") {
+                retried = true;
+                command = root.fetchCommand(videoId, true);
+                Qt.callLater(() => { prefetchFetch.running = true; });
+            }
+        }
+    }
 
     // ---- Remembered choices
 
