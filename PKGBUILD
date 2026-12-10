@@ -1,7 +1,7 @@
 # Local package: run `makepkg -si` in this directory.
 pkgname=afterglow
-pkgver=0.23.1
-pkgrel=2
+pkgver=0.23.2
+pkgrel=1
 pkgdesc="Glass music companion for Hyprland: synced lyrics, ambient screen glow, any MPRIS player"
 arch=('any')
 license=('MIT' 'OFL-1.1')
@@ -22,6 +22,7 @@ package() {
     install -Dm644 -t "$pkgdir/usr/share/afterglow" ./*.qml
     install -Dm755 spotify-auth.py "$pkgdir/usr/share/afterglow/spotify-auth.py"
     install -Dm755 lyrics-ytm.py "$pkgdir/usr/share/afterglow/lyrics-ytm.py"
+    install -Dm755 clip-search.py "$pkgdir/usr/share/afterglow/clip-search.py"
     install -Dm755 catalog.py "$pkgdir/usr/share/afterglow/catalog.py"
     install -Dm644 -t "$pkgdir/usr/share/afterglow/fonts" fonts/YesevaOne-Regular.ttf
     install -Dm644 -t "$pkgdir/usr/share/afterglow/shaders" shaders/edge.frag.qsb shaders/bulge.frag.qsb shaders/clockfill.frag.qsb

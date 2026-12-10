@@ -50,7 +50,7 @@ Singleton {
     }
     function baseName(p) { p = slashes(p); return p.slice(p.lastIndexOf("/") + 1); }
 
-    // ---- Python helpers (catalog.py, spotify-auth.py, lyrics-ytm.py, sysutil.py)
+    // ---- Python helpers (catalog.py, spotify-auth.py, lyrics-ytm.py, clip-search.py, sysutil.py)
 
     // The Windows host says which interpreter to use: a real python.exe while
     // running from source, or the packaged Afterglow.exe itself (with "--py").

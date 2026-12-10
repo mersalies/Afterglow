@@ -3,9 +3,11 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Finds a music video for the current track on YouTube (via yt-dlp) and keeps a
+// Finds a music video for the current track and keeps a
 // muted copy (480p by default, see clipQuality) in ~/.cache/afterglow/clips for the backdrop. YouTube refuses
 // direct playback of its stream URLs outside yt-dlp, so the clip is cached first.
+// clip-search.py asks YouTube Music first, which marks the label's own uploads as
+// official music videos; only without one does the YouTube search (yt-dlp) count.
 // Only uploads that look like real clips are picked automatically; the user can
 // step through other candidates, and the choice per track is remembered.
 // With Spotify connected, the next queued track's clip is fetched in advance.
@@ -65,36 +67,71 @@ Singleton {
 
     // ---- Search and ranking
 
-    function cleanTitle(t) {
-        return t.replace(/\s*[\(\[].*?[\)\]]/g, "").replace(/\s+-\s+.*$/, "").trim();
+    // What the song is called and who sings it, as a clip on YouTube would name them.
+    // Players and uploads hand us all sorts: "Lil Peep & XXXTentacion - Falling Down"
+    // as the title (the artist up front), "castles w/ lil tracy (prod. nedarb)",
+    // "UFO LUV - Live Version", artists styled as "☆LiL PEEP☆".
+    function song(artist, title) {
+        let a = Array.from(artist || "").map(c => c.toLowerCase() !== c.toUpperCase() || /[\w\s.&'$!+-]/.test(c) ? c : " ")
+            .join("").replace(/\s+/g, " ").trim();
+        let t = (title || "").replace(/\s*[\(\[].*?[\)\]]/g, "");
+        const dash = t.match(/^(.*?)\s+[-–—]\s+(.*)$/);
+        if (dash) {
+            const tail = /\b(live|version|remaster(ed)?|edit|mix|remix|demo|acoustic|bonus|mono|stereo|instrumental|sped up|slowed)\b|версия|ремикс/i;
+            if (tail.test(dash[2])) t = dash[1];
+            else { t = dash[2]; a = dash[1].trim() || a; }
+        }
+        t = t.replace(/\s+(w\/|feat\.?|ft\.?|featuring|prod\.?)\s.*$/i, "").trim();
+        return { artist: a, title: t || (title || "").trim() };
     }
 
+    // Lowercase, without punctuation: "LET'S BURN" matches "Lets Burn".
+    function plain(s) { return s.toLowerCase().replace(/[^\w\sЀ-ӿ]+/g, "").replace(/\s+/g, " ").trim(); }
+
+    function cleanTitle(t) { return song("", t).title; }
+
     function query(artist, title) {
-        return "ytsearch8:" + artist + " " + cleanTitle(title) + " official video";
+        const s = song(artist, title);
+        return "ytsearch8:" + s.artist + " " + s.title + " official video";
+    }
+
+    readonly property string helper: Quickshell.shellDir + "/clip-search.py"
+    function searchCommand(artist, title) {
+        const s = song(artist, title);
+        return Platform.py(helper, [s.artist, s.title, "--", "yt-dlp", "--no-warnings"]
+            .concat(Config.ytCookieArgs(), ["--flat-playlist", "-J", query(artist, title)]), true);
     }
 
     function rank(entries, artist, title, length) {
-        const want = cleanTitle(title).toLowerCase();
-        const who = artist.split(/,|&| feat/i)[0].trim().toLowerCase();
-        const bad = /lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\blive\b|cover|karaoke|караоке|nightcore|\b8d\b|instrumental|минус|reaction|реакция|tiktok|visualizer|snippet/;
+        const s = song(artist, title);
+        const want = plain(s.title);
+        const who = plain(s.artist.split(/,|&|\bx\b|\bw\/|\bfeat|\bft\./i)[0]);
+        // Reactions and breakdowns name the clip too ("… СМОТРИТ КЛИП: …").
+        const bad = /lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\blive\b|cover|karaoke|караоке|nightcore|\b8d\b|instrumental|минус|reacts?\b|reaction|реакц|смотрит|слушает|разбор|разбира|breakdown|review|обзор|tiktok|visualizer|snippet/;
         return entries.filter(e => e && e.id).map(e => {
-            const t = (e.title || "").toLowerCase();
-            const ch = (e.channel || e.uploader || "").toLowerCase();
+            const t = plain(e.title || "");
+            const ch = plain(e.channel || e.uploader || "");
             let s = 0;
-            s += want && t.includes(want) ? 3 : -4;
+            const match = !!want && t.includes(want);
+            s += match ? 3 : -4;
             if (who && (t.includes(who) || ch.includes(who))) s += 2;
+            if (who && ch.includes(who)) s += 1;   // the artist's own channel
             // Loose on purpose: uploaders misspell "Official" ("Offical Video") all the time.
-            const clip = /\bvideo\b|видео|клип|\bmv\b/.test(t) || ch.endsWith("vevo");
+            const clip = !!e.official || /\bvideo\b|видео|клип|\bclip\b|\bmv\b/.test(t) || ch.endsWith("vevo");
             if (clip) s += 3;
-            if (bad.test(t) && !bad.test(title.toLowerCase())) s -= 5;
+            if (e.official) s += 4;               // YouTube Music: the label's official video
+            const junk = bad.test(t) && !bad.test(title.toLowerCase());
+            if (junk) s -= 5;
             const d = e.duration || 0;
             if (!d) s -= 1;
             else if (length > 0) s += (d - length >= -15 && d - length <= 120) ? 2 : -2;
-            return { id: e.id, title: e.title || "", duration: d, score: s, clip };
+            return { id: e.id, title: e.title || "", duration: d, score: s, clip, match, junk, official: !!e.official };
         }).sort((a, b) => b.score - a.score);
     }
 
-    function good(c) { return c && c.clip && c.score >= 5; }
+    // Picked on its own only when it is this song: the artist's official videos of
+    // other songs score high too.
+    function good(c) { return c && c.clip && c.match && !c.junk && c.score >= 5; }
 
     function parse(text) {
         try { return JSON.parse(text).entries || []; } catch (e) { return []; }
@@ -117,7 +154,7 @@ Singleton {
         if (searchJob) return;     // already looking for this track
         status = "searching";
         searchJob = searchComp.createObject(root, {
-            command: ["yt-dlp", "--no-warnings"].concat(Config.ytCookieArgs(), ["--flat-playlist", "-J", query(Player.artist, Player.title)])
+            command: searchCommand(Player.artist, Player.title)
         });
         searchJob.running = true;
     }
@@ -263,7 +300,11 @@ Singleton {
 
     readonly property var upNext: Queue.items[0]
         ?? (Spotify.connected && Player.source === "spotify" ? (Spotify.queue[0] ?? null) : null)
-    readonly property string upNextKey: upNext ? keyFor(upNext.artist, upNext.title) : ""
+    // Spotify's queue lists every artist ("Егор Крид, OG Buda, …"), while the app
+    // reports only the first one: key the prefetch the way the track will play.
+    readonly property string upNextArtist: !upNext ? ""
+        : Queue.items[0] ? (upNext.artist || "") : (upNext.artist || "").split(", ")[0]
+    readonly property string upNextKey: upNext ? keyFor(upNextArtist, upNext.title) : ""
     onUpNextKeyChanged: prefetchDelay.restart()
 
     Timer {
@@ -272,8 +313,8 @@ Singleton {
         onTriggered: {
             const k = root.upNextKey;
             if (!root.enabled || !k || k === root.key || cache.picks[k] || prefetchSearch.running || prefetchFetch.running) return;
-            prefetchSearch.target = root.upNext;
-            prefetchSearch.command = ["yt-dlp", "--no-warnings"].concat(Config.ytCookieArgs(), ["--flat-playlist", "-J", root.query(root.upNext.artist, root.upNext.title)]);
+            prefetchSearch.target = Object.assign({}, root.upNext, { artist: root.upNextArtist });
+            prefetchSearch.command = root.searchCommand(root.upNextArtist, root.upNext.title);
             prefetchSearch.running = true;
         }
     }
@@ -331,9 +372,21 @@ Singleton {
         path: root.cacheDir + "/clips.json"
         onAdapterUpdated: writeAdapter()
         onLoadFailed: error => { if (error === FileViewError.FileNotFound) mkdir.running = true; }
+        // "No clip" marks from before version 2 came from failed downloads and
+        // searches, and from titles read wrongly: let those tracks be looked up again.
+        onLoaded: {
+            if (cache.version >= 2) return;
+            const picks = {};
+            for (const k in cache.picks)
+                if (!cache.picks[k]?.none) picks[k] = cache.picks[k];
+            cache.picks = picks;
+            cache.version = 2;
+            if (root.status === "none") root.start();
+        }
 
         JsonAdapter {
             id: cache
+            property int version: 0
             property var picks: ({})
         }
     }
