@@ -107,7 +107,7 @@ Singleton {
         const want = plain(s.title);
         const who = plain(s.artist.split(/,|&|\bx\b|\bw\/|\bfeat|\bft\./i)[0]);
         // Reactions and breakdowns name the clip too ("… СМОТРИТ КЛИП: …").
-        const bad = /lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\blive\b|cover|karaoke|караоке|nightcore|\b8d\b|instrumental|минус|reacts?\b|reaction|реакц|смотрит|слушает|разбор|разбира|breakdown|review|обзор|tiktok|visualizer|snippet/;
+        const bad = /lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\blive\b|cover|karaoke|караоке|nightcore|\b8d\b|instrumental|минус|reacts?\b|reaction|реакц|смотрит|слушает|разбор|разбира|breakdown|review|обзор|пароди|parody|tiktok|visualizer|snippet/;
         return entries.filter(e => e && e.id).map(e => {
             const t = plain(e.title || "");
             const ch = plain(e.channel || e.uploader || "");

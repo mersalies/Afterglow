@@ -86,7 +86,7 @@ def official_videos(artist, title):
 # Covers, remixes, live takes: the same list as `bad` in Clip.qml (labels upload those too).
 BAD = re.compile(r"lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\blive\b|cover|"
                  r"karaoke|караоке|nightcore|\b8d\b|instrumental|минус|reacts?\b|reaction|реакц|смотрит|"
-                 r"слушает|разбор|разбира|breakdown|review|обзор|tiktok|visualizer|snippet")
+                 r"слушает|разбор|разбира|breakdown|review|обзор|пароди|parody|tiktok|visualizer|snippet")
 
 
 def matches(e, artist, title):
