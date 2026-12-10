@@ -56,11 +56,44 @@
 - **YouTube «подтверди, что ты не бот».** Иногда YouTube блокирует скачивание без входа. Тогда укажи в настройках браузер, где ты вошёл в YouTube: `"youtubeCookies": "firefox"`. yt-dlp возьмёт оттуда cookies YouTube (локально, только для запросов к YouTube).
 - Очередь хранится в `~/.local/share/afterglow/queue.json`.
 
+## Spotify в фоне (скрытое окно)
+
+Начиная с 0.23.1-2, Afterglow на Hyprland запускает приложение Spotify без окна: оно только играет, а управляешь ты из Afterglow. Раньше Spotify открывался обычным окном поверх всего.
+
+Как это работает:
+
+1. Ты включаешь трек Spotify в Afterglow, а приложение Spotify не запущено и других устройств Spotify нет.
+2. Afterglow просит Hyprland запустить `spotify` сразу в скрытый special-workspace `special:spotify` (с флагом `silent`: фокус и текущий workspace не меняются). На Hyprland с Lua-конфигом это `hl.dsp.exec_cmd("spotify", { workspace = "special:spotify silent" })`, на старом — `exec [workspace special:spotify silent] spotify`; Afterglow пробует оба.
+3. Через несколько секунд (обычно 4–7) Spotify появляется среди устройств, и Afterglow включает трек на нём через Web API.
+4. Дальше всё как обычно: пауза, переключение, очередь, лайки — из Afterglow; медиаклавиши и `playerctl` тоже работают (Spotify виден как MPRIS-плеер).
+
+Показать или спрятать окно Spotify:
+
+```sh
+hyprctl dispatch 'hl.dsp.workspace.toggle_special("spotify")'   # Hyprland с Lua-конфигом
+hyprctl dispatch togglespecialworkspace spotify                 # старый hyprland.conf
+```
+
+Удобно повесить на клавишу в `~/.config/hypr/hyprland.lua`:
+
+```lua
+hl.bind(mainMod .. " + CONTROL + M", hl.dsp.workspace.toggle_special("spotify"))
+```
+
+Закрыть Spotify совсем: показать окно и закрыть его, или `pkill -x spotify`.
+
+Что важно знать:
+
+- Скрытым Spotify запускает только Afterglow. Открытый вручную (лаунчер, свой бинд) Spotify появляется обычным окном, и уже открытое окно Afterglow не прячет.
+- Spotify держит один экземпляр: если он уже работает скрытым, повторный запуск `spotify` окно не покажет — используй переключение special-workspace выше.
+- Вне Hyprland Spotify открывается как раньше, обычным окном; на Windows — тоже.
+- Нужен вход в Spotify в настройках Afterglow (Web API): без него Afterglow просто передаёт трек приложению.
+
 ## Spotify без окна (spotifyd)
 
 spotifyd — фоновый Spotify без интерфейса: он появляется среди твоих устройств Spotify (например, под именем «Afterglow»). Если в настройках Afterglow указано `"spotifyDevice": "Afterglow"` и приложение Spotify не запущено, Afterglow включает музыку на нём. Нужен Spotify Premium.
 
-**Важно:** в 2026 году Spotify для части аккаунтов не выдаёт сторонним клиентам на основе librespot (spotifyd из их числа) ключи расшифровки аудио. В логе spotifyd это видно как `error audio key 0 1` / `audio key error`, а треки не играют. Обхода нет, от настроек не зависит ([librespot #1649](https://github.com/librespot-org/librespot/issues/1649)). Поэтому по умолчанию `spotifyDevice` пустой: если устройств Spotify нет, Afterglow сам запускает приложение Spotify, ждёт его (обычно 4–5 секунд) и включает трек там.
+**Важно:** в 2026 году Spotify для части аккаунтов не выдаёт сторонним клиентам на основе librespot (spotifyd из их числа) ключи расшифровки аудио. В логе spotifyd это видно как `error audio key 0 1` / `audio key error`, а треки не играют. Обхода нет, от настроек не зависит ([librespot #1649](https://github.com/librespot-org/librespot/issues/1649)). Поэтому по умолчанию `spotifyDevice` пустой: если устройств Spotify нет, Afterglow сам запускает приложение Spotify без окна (см. [Spotify в фоне](#spotify-в-фоне-скрытое-окно)) и включает трек там.
 
 Один раз:
 

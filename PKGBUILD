@@ -1,7 +1,7 @@
 # Local package: run `makepkg -si` in this directory.
 pkgname=afterglow
 pkgver=0.23.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Glass music companion for Hyprland: synced lyrics, ambient screen glow, any MPRIS player"
 arch=('any')
 license=('MIT' 'OFL-1.1')

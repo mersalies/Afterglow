@@ -489,10 +489,20 @@ Singleton {
         launch.running = true;
         devicePoll.restart();
     }
+    // On Hyprland the app opens straight into the hidden special:spotify workspace,
+    // so it only plays: no window pops up. Toggling the special workspace "spotify"
+    // shows it. Lua-configured Hyprland takes Lua dispatchers, older ones the
+    // [rules] form; either answers "ok". Elsewhere the app opens as usual.
+    readonly property string hiddenLaunch:
+        "command -v spotify >/dev/null || { xdg-open spotify: >/dev/null 2>&1 & exit 0; }\n"
+        + "if [ -n \"$HYPRLAND_INSTANCE_SIGNATURE\" ] && command -v hyprctl >/dev/null; then\n"
+        + "  [ \"$(hyprctl dispatch 'hl.dsp.exec_cmd(\"spotify\", { workspace = \"special:spotify silent\" })' 2>&1)\" = ok ] && exit 0\n"
+        + "  [ \"$(hyprctl dispatch exec '[workspace special:spotify silent] spotify' 2>&1)\" = ok ] && exit 0\n"
+        + "fi\n"
+        + "setsid spotify >/dev/null 2>&1 &\n"
     Process {
         id: launch
-        command: Platform.windows ? Platform.sys(["open", "spotify:"])
-            : ["sh", "-c", "command -v spotify >/dev/null && (setsid spotify >/dev/null 2>&1 &) || xdg-open spotify: >/dev/null 2>&1 &"]
+        command: Platform.windows ? Platform.sys(["open", "spotify:"]) : ["sh", "-c", root.hiddenLaunch]
     }
     Timer {
         id: devicePoll
