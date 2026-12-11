@@ -740,6 +740,13 @@ FloatingWindow {
                 hovered: windowHover.hovered
             }
 
+            // Two players at once: which one to hear.
+            TwoPlayersChip {
+                z: 49
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: full.m
+            }
+
             LyricsPicker {
                 id: lyricsPicker
                 z: 72

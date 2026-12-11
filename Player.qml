@@ -17,6 +17,11 @@ Singleton {
             const own = ps.filter(p => sourceKey(p) === Config.source);
             if (own.length) return own.find(p => p.isPlaying) ?? own[0];
         }
+        // Two players at once: the one the user picked in "which one?" while it plays.
+        if (followKey !== "") {
+            const picked = ps.find(p => p.isPlaying && sourceKey(p) === followKey);
+            if (picked) return picked;
+        }
         const playing = ps.find(p => p.isPlaying);
         if (playing) return playing;
         // Nothing plays: the default player from the settings, when it is open.
@@ -27,6 +32,36 @@ Singleton {
         if (last && ps.includes(last)) return last;
         return ps[0] ?? null;
     }
+    // ---- Two players at once ("Играют два плеера"): which one to follow and hear.
+
+    // The source the user picked while more than one played ("" = none).
+    property string followKey: ""
+    // Kinds of player playing right now, e.g. ["spotify", "youtube"].
+    readonly property var playingKeys: {
+        const out = [];
+        for (const p of Mpris.players.values)
+            if (p.isPlaying) { const k = sourceKey(p); if (!out.includes(k)) out.push(k); }
+        return out;
+    }
+    // The set the user already answered for with "keep both": not asked again.
+    property string settled: ""
+    // Ask while two kinds play, in "auto", and Afterglow's own player is not the one sounding.
+    readonly property var conflict: Config.source === "auto" && !local && playingKeys.length > 1
+        && settled !== playingKeys.slice().sort().join("|") ? playingKeys : []
+    onPlayingKeysChanged: if (playingKeys.length <= 1) settled = ""
+
+    // Hear only `key`: the others are paused.
+    function hearOnly(key) {
+        followKey = key;
+        for (const p of Mpris.players.values)
+            if (p.isPlaying && sourceKey(p) !== key && p.canPause) p.pause();
+    }
+    // Keep both playing; show `key`.
+    function followBoth(key) {
+        followKey = key;
+        settled = playingKeys.slice().sort().join("|");
+    }
+
     // Deferred so writing `last` does not re-enter the `active` binding.
     onActiveChanged: if (active) Qt.callLater(() => { if (active) last = active; })
 
