@@ -48,6 +48,7 @@ Singleton {
     property alias soundcloudUser: adapter.soundcloudUser
     property alias musicFolders: adapter.musicFolders
     property alias lightMode: adapter.lightMode
+    property alias soundFx: adapter.soundFx
     property alias searchPlatform: adapter.searchPlatform
     property alias cardsScale: adapter.cardsScale
     property alias volume: adapter.volume
@@ -202,6 +203,8 @@ Singleton {
             property string musicFolders: ""
             // Light mode (Power.qml): "auto" on battery / power saver, "on", "off".
             property string lightMode: "auto"
+            // Sound effect for tracks Afterglow plays itself (LocalPlayer.effects): "none", "nightcore"...
+            property string soundFx: "none"
             // Where the search looks: spotify, youtube-music, soundcloud, youtube.
             property string searchPlatform: "youtube-music"
             // Size of the cover cards in the centre of the lyrics view (multiplier).

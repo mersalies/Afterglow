@@ -23,8 +23,10 @@ Singleton {
     readonly property var media: holder.item
     readonly property bool isPlaying: media !== null && media.playbackState === MediaPlayer.PlayingState
     readonly property bool loading: status === "loading"
-    readonly property real position: media ? media.position / 1000 : 0
-    readonly property real length: media && media.duration > 0 ? media.duration / 1000 : (item?.length ?? 0)
+    // Times are the song's own: a sped-up or slowed effect file is mapped back
+    // (position x speed), so lyrics and clips stay in step.
+    readonly property real position: media ? media.position / 1000 * speed : 0
+    readonly property real length: media && media.duration > 0 ? media.duration / 1000 * speed : (item?.length ?? 0)
 
     signal ended
     signal failed(string why)
@@ -106,11 +108,7 @@ Singleton {
         if (String(it.uri).startsWith("file:")) {
             waitForPre = false;
             status = "ready";
-            Qt.callLater(() => {
-                if (item !== it || !media) return;
-                media.source = it.uri;
-                media.play();
-            });
+            Qt.callLater(() => { if (item === it) root.begin(Platform.urlPath(it.uri)); });
             return;
         }
         noteFallback(it);
@@ -149,10 +147,7 @@ Singleton {
                         root.cookiesBroken = true;
                     }
                     if (viaYoutube) root.substituted(root.item);
-                    if (root.media) {
-                        root.media.source = Platform.fileUrl(out);
-                        root.media.play();
-                    }
+                    root.begin(out);
                 } else if (!retried && !/DRM protected/i.test(err)) {
                     // A DRM-locked track fails the same way in every format: no retry.
                     console.warn("Afterglow: audio fetch failed, retrying:", forUri, err);
@@ -193,10 +188,108 @@ Singleton {
         }
     }
 
+    // ---- Sound effects (Config.soundFx): the track is rendered through an ffmpeg
+    // filter into ~/.cache/afterglow/audio-fx (fx-render.py, about a second per
+    // minute of music) and played from there. Until it is ready the plain file plays.
+    // [key, name, ffmpeg -af chain, speed]
+    readonly property var effects: [
+        ["none", "Без эффекта", "", 1],
+        ["nightcore", "Nightcore", "aresample=48000,asetrate=60000,aresample=48000", 1.25],
+        ["slowed", "Slowed + Reverb", "aresample=48000,asetrate=40800,aresample=48000,aecho=0.8:0.88:60|120:0.35|0.25", 0.85],
+        ["8d", "8D", "aformat=channel_layouts=stereo,apulsator=hz=0.08:amount=0.85", 1],
+        ["bass", "Bass Boost", "bass=g=9:f=110,alimiter=limit=0.95", 1],
+        ["echo", "Эхо", "aecho=0.8:0.9:420|840:0.35|0.2", 1]
+    ]
+    function effect(key) { return effects.find(e => e[0] === key) ?? effects[0]; }
+    readonly property string fx: effect(Config.soundFx)[0]
+
+    property string plainFile: ""     // the track's own file on disk
+    property real speed: 1            // speed of what is loaded now (1 = the plain file)
+    property bool onPlain: true       // the plain file is loaded, not an effect one
+    property real pendingSeek: -1     // ms to jump to once the new file is loaded
+    // A switch to the effect file (or back) carries on where the song was. A seek
+    // sent while the new file is still opening can be dropped by the backend, so
+    // it is sent again until the player is there (up to 3 s).
+    Timer {
+        id: seekFix
+        property int tries: 0
+        interval: 100
+        repeat: true
+        running: root.pendingSeek >= 0 && root.media !== null
+        onRunningChanged: if (running) tries = 0
+        onTriggered: {
+            const m = root.media;
+            if (++tries > 30) { root.pendingSeek = -1; return; }
+            if (!m.seekable || (m.mediaStatus !== MediaPlayer.LoadedMedia && m.mediaStatus !== MediaPlayer.BufferedMedia)) return;
+            if (Math.abs(m.position - root.pendingSeek) < 400) { root.pendingSeek = -1; return; }
+            m.position = root.pendingSeek;
+        }
+    }
+    property bool rendering: false
+    property var fxJob: null
+    readonly property string fxDir: Platform.cacheDir + "/audio-fx"
+
+    // A new track's file is on disk: play it, with the chosen effect.
+    function begin(file) {
+        plainFile = file;
+        if (!media) return;
+        swap(file, 1, 0, true);
+        if (fx !== "none") applyFx();
+    }
+    function swap(file, newSpeed, songSec, playing) {
+        speed = newSpeed;
+        onPlain = file === plainFile;
+        pendingSeek = songSec > 0.5 ? songSec / newSpeed * 1000 : -1;
+        media.source = Platform.fileUrl(file);
+        if (playing) media.play();
+    }
+    // Render (or find) this track with the effect, then switch to it where the song is.
+    function applyFx() {
+        if (fxJob) { fxJob.running = false; fxJob = null; }
+        rendering = false;
+        if (!media || plainFile === "") return;
+        const e = effect(Config.soundFx);
+        if (e[0] === "none") {
+            if (!onPlain) swap(plainFile, 1, position, isPlaying);
+            return;
+        }
+        rendering = true;
+        const forFile = plainFile, forFx = e[0];
+        const job = fxComp.createObject(root, {
+            command: Platform.py(Quickshell.shellDir + "/fx-render.py",
+                [forFile, fxDir + "/" + hash(forFile) + "-" + forFx + ".m4a", e[2], "30"], true)
+        });
+        job.done.connect(out => {
+            Qt.callLater(job.destroy);
+            if (root.fxJob !== job) return;
+            root.fxJob = null;
+            root.rendering = false;
+            if (forFile !== root.plainFile || forFx !== root.fx || !root.media) return;
+            if (out === "") { Spotify.say("Эффект не получился (нужен ffmpeg)"); return; }
+            root.swap(out, e[3], root.position, root.isPlaying);
+        });
+        fxJob = job;
+        job.running = true;
+    }
+    Component {
+        id: fxComp
+        Process {
+            id: fp
+            signal done(string out)
+            property string got: ""
+            stdout: StdioCollector { onStreamFinished: fp.got = text.trim() }
+            onExited: code => fp.done(code === 0 && Platform.isAbs(fp.got) ? fp.got : "")
+        }
+    }
+    Connections {
+        target: Config
+        function onSoundFxChanged() { if (root.active && root.status === "ready") root.applyFx(); }
+    }
+
     function play() { if (active && status === "ready" && media) media.play(); }
     function pause() { if (media) media.pause(); }
     function toggle() { if (isPlaying) pause(); else play(); }
-    function seek(sec) { if (media?.seekable) media.position = Math.max(0, sec * 1000); }
+    function seek(sec) { if (media?.seekable) media.position = Math.max(0, sec / speed * 1000); }
 
     function stop() {
         waitForPre = false;
@@ -204,5 +297,11 @@ Singleton {
         if (media) { media.stop(); media.source = ""; }
         item = null;
         status = "idle";
+        plainFile = "";
+        speed = 1;
+        onPlain = true;
+        pendingSeek = -1;
+        if (fxJob) { fxJob.running = false; fxJob = null; }
+        rendering = false;
     }
 }

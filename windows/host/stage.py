@@ -9,7 +9,7 @@ import os
 import re
 import shutil
 
-HELPERS = ("catalog.py", "spotify-auth.py", "lyrics-ytm.py", "clip-search.py", "ytm-like.py", "local-library.py", "sysutil.py")
+HELPERS = ("catalog.py", "spotify-auth.py", "lyrics-ytm.py", "clip-search.py", "ytm-like.py", "local-library.py", "fx-render.py", "sysutil.py")
 FILES = HELPERS
 FOLDERS = {"fonts": (".ttf", ".otf", ".txt"), "shaders": (".qsb",)}
 SINGLETON = re.compile(r"^\s*pragma\s+Singleton\b", re.M)

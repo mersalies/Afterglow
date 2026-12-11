@@ -10,6 +10,7 @@ Glass {
     property bool compact: false
     signal sourceClicked
     signal styleClicked
+    signal fxClicked
     signal glowClicked
     signal settingsClicked
     readonly property alias styleButton: styleBtn
@@ -269,6 +270,13 @@ Glass {
             size: root.compact ? 34 : 38
             tooltip: "Анимация текста (S)"
             onClicked: root.styleClicked()
+        }
+        IconButton {
+            icon: "fx"
+            size: root.compact ? 34 : 38
+            toggled: LocalPlayer.fx !== "none"
+            tooltip: LocalPlayer.fx !== "none" ? "Звуковой эффект: " + LocalPlayer.effect(LocalPlayer.fx)[1] : "Звуковые эффекты"
+            onClicked: root.fxClicked()
         }
         IconButton {
             icon: "library"

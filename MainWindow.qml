@@ -31,7 +31,7 @@ FloatingWindow {
 
         Keys.onPressed: e => {
             const ctrl = e.modifiers & Qt.ControlModifier;
-            if (e.key === Qt.Key_Escape) { Config.editLayout = false; menu.open = false; styleMenu.open = false; glowMenu.open = false; settingsMenu.open = false; builder.hide(); lyricsPicker.hide(); }
+            if (e.key === Qt.Key_Escape) { Config.editLayout = false; menu.open = false; styleMenu.open = false; fxMenu.open = false; glowMenu.open = false; settingsMenu.open = false; builder.hide(); lyricsPicker.hide(); }
             else if (e.key === Qt.Key_Space) Player.toggle();
             else if (e.key === Qt.Key_Right && ctrl) Player.next();
             else if (e.key === Qt.Key_Left && ctrl) Player.previous();
@@ -713,7 +713,8 @@ FloatingWindow {
                 y: (full.stage ? stageY : full.height - height - (full.lyricsView ? Math.max(full.m, full.height * 0.11) : full.m)) + full.barLay.y * full.height
                 Behavior on y { Ease {} }
                 onSourceClicked: menu.open = !menu.open
-                onStyleClicked: styleMenu.open = !styleMenu.open
+                onStyleClicked: { styleMenu.open = !styleMenu.open; fxMenu.open = false; }
+                onFxClicked: { fxMenu.open = !fxMenu.open; styleMenu.open = false; glowMenu.open = false; settingsMenu.open = false; }
                 onGlowClicked: { glowMenu.open = !glowMenu.open; settingsMenu.open = false; styleMenu.open = false; }
                 onSettingsClicked: { settingsMenu.open = !settingsMenu.open; glowMenu.open = false; styleMenu.open = false; }
                 Behavior on x { Ease {} }
@@ -788,6 +789,14 @@ FloatingWindow {
 
             StyleMenu {
                 id: styleMenu
+                z: 50
+                x: Math.min(full.width - width - full.m, bar.x + bar.width - width)
+                y: bar.y - height - 10
+                onPicked: open = false
+            }
+
+            FxMenu {
+                id: fxMenu
                 z: 50
                 x: Math.min(full.width - width - full.m, bar.x + bar.width - width)
                 y: bar.y - height - 10

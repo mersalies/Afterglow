@@ -33,6 +33,8 @@ Item {
                 source: Clip.streamUrl
                 videoOutput: output
                 loops: Clip.synced ? 1 : MediaPlayer.Infinite
+                // A sped-up or slowed sound effect: the clip keeps the same pace.
+                playbackRate: Player.local ? LocalPlayer.speed : 1
                 onMediaStatusChanged: {
                     if (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) root.follow(true);
                 }
