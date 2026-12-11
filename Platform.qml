@@ -72,6 +72,7 @@ Singleton {
     // ---- Small commands
 
     function mkdirCmd(dir) { return windows ? sys(["mkdir", dir]) : ["mkdir", "-p", dir]; }
+    function rmCmd(file) { return windows ? sys(["rm", file]) : ["rm", "-f", "--", file]; }
 
     // ---- Window mode: an ordinary window, or the desktop wallpaper (Windows host only)
 

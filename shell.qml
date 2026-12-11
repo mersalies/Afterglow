@@ -24,6 +24,8 @@ ShellRoot {
         function lyricsEarlier(): void { Lyrics.nudge(0.25); }
         function lyricsLater(): void { Lyrics.nudge(-0.25); }
         function lyricsReset(): void { Lyrics.resetOffset(); }
+        // Open "Другой текст" for the playing song.
+        function pickLyrics(): void { Lyrics.pickRequested(); }
         // Play a music file now (a path or file:// URL): the one from My files if it is
         // there, with its tags and cover, else by its file name.
         function play(path: string): void {

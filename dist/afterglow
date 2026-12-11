@@ -2,13 +2,13 @@
 # Afterglow launcher.
 #   afterglow              start (no-op if already running)
 #   afterglow glow|lyrics|toggle|next|previous
-#   afterglow lyricsEarlier|lyricsLater|lyricsReset   (this song's lyrics timing)
+#   afterglow lyricsEarlier|lyricsLater|lyricsReset|pickLyrics   (this song's lyrics)
 #   afterglow play FILE   (play a music file now)
 #   afterglow quit
 APP_DIR="${AFTERGLOW_DIR:-/usr/share/afterglow}"
 
 case "$1" in
-    glow|lyrics|toggle|next|previous|lyricsEarlier|lyricsLater|lyricsReset)
+    glow|lyrics|toggle|next|previous|lyricsEarlier|lyricsLater|lyricsReset|pickLyrics)
         exec qs ipc -p "$APP_DIR" call afterglow "$1" ;;
     play)
         f=$(realpath -- "$2") || exit 1

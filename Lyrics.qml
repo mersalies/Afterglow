@@ -114,10 +114,18 @@ Singleton {
     function apply(entry) {
         lines = entry.lines;
         synced = entry.synced;
+        picked = entry.picked === true;
         status = entry.lines.length ? "ready" : "none";
     }
 
     readonly property string folder: Platform.dataDir + "/lyrics"
+    // Lyrics picked by hand ("Другой текст") are saved here as the user's own
+    // .lrc, so they win over anything found online from then on.
+    readonly property string pickedDir: folder + "/picked"
+    // The words on screen are a hand-picked version.
+    property bool picked: false
+    // Asks the window to open "Другой текст" (IPC pickLyrics).
+    signal pickRequested
     readonly property string ytmHelper: Quickshell.shellDir + "/lyrics-ytm.py"
 
     // Sources in order; each calls back with { synced, plain } (LRC text, plain
@@ -145,10 +153,10 @@ Singleton {
             if (i >= sources.length) { finish(k, "", fallback); return; }
             sources[i](t, res => {
                 if (k !== root.key) return;
-                if (res?.synced) { finish(k, res.synced, ""); return; }
+                if (res?.synced) { finish(k, res.synced, "", res.picked); return; }
                 if (res?.plain && !fallback) fallback = res.plain;
                 // A plain file of the user's own beats anything found online.
-                if (i === 0 && fallback) { finish(k, "", fallback); return; }
+                if (i === 0 && fallback) { finish(k, "", fallback, res.picked); return; }
                 next(i + 1);
             });
         };
@@ -176,7 +184,8 @@ Singleton {
                 if (hit) break;
             }
             if (!hit) { done(null); return; }
-            run(Platform.windows ? Platform.sys(["cat", hit]) : ["cat", hit], body => done(/\[\d+:\d+(\.\d+)?\]/.test(body) ? { synced: body } : { plain: body }));
+            const mine = Platform.slashes(hit).startsWith(Platform.slashes(root.pickedDir) + "/");
+            run(Platform.windows ? Platform.sys(["cat", hit]) : ["cat", hit], body => done(/\[\d+:\d+(\.\d+)?\]/.test(body) ? { synced: body, picked: mine } : { plain: body, picked: mine }));
         });
     }
 
@@ -266,15 +275,105 @@ Singleton {
         });
     }
 
-    function finish(k, synced, plain) {
+    function finish(k, synced, plain, picked) {
         let entry = { lines: [], synced: false };
         if (synced) entry = { lines: parseLrc(synced).map(splitAdlibs), synced: true };
         else if (plain) entry = {
             lines: plain.split("\n").filter(l => l.trim() !== "").map(t => splitAdlibs({ time: 0, text: t })),
             synced: false
         };
+        entry.picked = picked === true;
         cache[k] = entry;
         apply(entry);
+    }
+
+    // ---- Picking lyrics by hand: other versions from LRCLIB and NetEase.
+
+    // cb(list, finished) as answers come in; list items:
+    // { from, id, title, artist, album, length, synced (bool|null), text }
+    function findCandidates(query, cb) {
+        const q = query.trim();
+        if (q === "") { cb([], true); return; }
+        let list = [], left = 2;
+        const add = (items) => {
+            list = list.concat(items);
+            left--;
+            // Synced first, then LRCLIB's own order; NetEase after its synced ones are unknown.
+            list.sort((a, b) => (b.synced === true) - (a.synced === true));
+            cb(list, left === 0);
+        };
+        request("https://lrclib.net/api/search?q=" + encodeURIComponent(q), (ok, data) => {
+            add((ok && Array.isArray(data) ? data : []).filter(x => x.syncedLyrics || x.plainLyrics).slice(0, 15).map(x => ({
+                from: "LRCLIB", id: String(x.id), title: x.trackName || "", artist: x.artistName || "", album: x.albumName || "",
+                length: x.duration || 0, synced: !!x.syncedLyrics, text: x.syncedLyrics || x.plainLyrics
+            })));
+        });
+        request("https://music.163.com/api/search/get?type=1&limit=10&s=" + encodeURIComponent(q), (ok, data) => {
+            add((ok ? (data?.result?.songs ?? []) : []).map(s => ({
+                from: "NetEase", id: String(s.id), title: s.name || "", artist: (s.artists || []).map(a => a.name).join(", "),
+                album: s.album?.name ?? "", length: (s.duration || 0) / 1000, synced: null, text: ""
+            })));
+        });
+    }
+
+    // Put a candidate on screen for the playing song and keep it as the user's own file.
+    // cb(ok, why)
+    function choose(c, cb) {
+        const k = key;
+        if (k === "") { cb?.(false, "Ничего не играет"); return; }
+        const use = text => {
+            if (!text || !text.trim()) { cb?.(false, "У этой версии нет текста"); return; }
+            const isLrc = /\[\d+:\d+(\.\d+)?\]/.test(text);
+            savePick(text, isLrc);
+            if (k === key) finish(k, isLrc ? text : "", isLrc ? "" : text, true);
+            cb?.(true, "");
+        };
+        if (c.from === "NetEase" && !c.text) {
+            request("https://music.163.com/api/song/lyric?lv=1&id=" + c.id, (ok, lyr) => {
+                const text = ok ? (lyr?.lrc?.lyric ?? "") : "";
+                use(text.split("\n").filter(l => !/^\s*(\[[^\]]*\])+\s*[一-鿿]+\s*[:：]/.test(l)).join("\n"));
+            });
+        } else use(c.text);
+    }
+
+    // "Artist - Title.lrc" (or .txt without time stamps), safe on every file system.
+    function pickPath(ext) {
+        const name = (Player.artist ? Player.artist + " - " : "") + Player.title;
+        return pickedDir + "/" + name.replace(/[\/\\:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 150) + ext;
+    }
+    function savePick(text, isLrc) {
+        const path = pickPath(isLrc ? ".lrc" : ".txt");
+        const other = pickPath(isLrc ? ".txt" : ".lrc");
+        const job = writeComp.createObject(root, { target: path, body: text, command: Platform.mkdirCmd(pickedDir) });
+        job.running = true;
+        // A pick of the other kind made before would win the next lookup: drop it.
+        run(Platform.rmCmd(other), () => {});
+    }
+    Component {
+        id: writeComp
+        Process {
+            id: wp
+            property string target
+            property string body
+            onExited: {
+                const f = fileComp.createObject(root, { path: wp.target });
+                f.setText(wp.body);
+                Qt.callLater(() => { f.destroy(); wp.destroy(); });
+            }
+        }
+    }
+    Component {
+        id: fileComp
+        FileView { blockWrites: true }
+    }
+
+    // Back to what Afterglow finds by itself.
+    function unpick() {
+        const k = key;
+        let n = 2;
+        const again = () => { if (--n === 0 && k === key) { delete cache[k]; load(); } };
+        run(Platform.rmCmd(pickPath(".lrc")), again);
+        run(Platform.rmCmd(pickPath(".txt")), again);
     }
 
     // Adlibs: the short "(yeah)", "(uh)", "(е-е)" sung around a line leave the line

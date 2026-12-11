@@ -10,7 +10,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 # Functions of the IpcHandler in shell.qml.
-QML_COMMANDS = {"toggle", "next", "previous", "glow", "lyrics", "lyricsEarlier", "lyricsLater", "lyricsReset"}
+QML_COMMANDS = {"toggle", "next", "previous", "glow", "lyrics", "lyricsEarlier", "lyricsLater", "lyricsReset", "pickLyrics"}
 HOST_COMMANDS = {"window", "wallpaper", "mode", "show", "quit"}
 COMMANDS = QML_COMMANDS | HOST_COMMANDS
 

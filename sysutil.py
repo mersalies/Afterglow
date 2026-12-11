@@ -272,6 +272,12 @@ def main(argv):
         return cmd_cache_art(*args)
     elif cmd == "find-lyrics":
         return cmd_find_lyrics(args[0])
+    elif cmd == "rm":
+        for f in args:
+            try:
+                os.remove(f)
+            except FileNotFoundError:
+                pass
     elif cmd == "cat":
         with open(args[0], "rb") as f:
             sys.stdout.buffer.write(f.read())

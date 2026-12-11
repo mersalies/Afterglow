@@ -31,7 +31,7 @@ FloatingWindow {
 
         Keys.onPressed: e => {
             const ctrl = e.modifiers & Qt.ControlModifier;
-            if (e.key === Qt.Key_Escape) { Config.editLayout = false; menu.open = false; styleMenu.open = false; glowMenu.open = false; settingsMenu.open = false; builder.hide(); }
+            if (e.key === Qt.Key_Escape) { Config.editLayout = false; menu.open = false; styleMenu.open = false; glowMenu.open = false; settingsMenu.open = false; builder.hide(); lyricsPicker.hide(); }
             else if (e.key === Qt.Key_Space) Player.toggle();
             else if (e.key === Qt.Key_Right && ctrl) Player.next();
             else if (e.key === Qt.Key_Left && ctrl) Player.previous();
@@ -51,6 +51,7 @@ FloatingWindow {
             // Lyrics timing for this song: ] words earlier, [ later, by a quarter second.
             else if (e.key === Qt.Key_BracketRight) Lyrics.nudge(0.25);
             else if (e.key === Qt.Key_BracketLeft) Lyrics.nudge(-0.25);
+            else if (e.key === Qt.Key_T && Player.title !== "") lyricsPicker.show();
             else return;
             e.accepted = true;
         }
@@ -730,12 +731,23 @@ FloatingWindow {
 
             LyricsTimingChip {
                 z: 48
+                onPickClicked: lyricsPicker.open ? lyricsPicker.hide() : lyricsPicker.show()
                 // Under the clip chip when that one shows, in its place when not.
                 y: clipChip.visible ? clipChip.y + clipChip.height + 8 : full.m
                 anchors.right: parent.right
                 anchors.rightMargin: full.m
                 Behavior on y { NumberAnimation { duration: 200 } }
                 hovered: windowHover.hovered
+            }
+
+            LyricsPicker {
+                id: lyricsPicker
+                z: 72
+                anchors.centerIn: parent
+                Connections {
+                    target: Lyrics
+                    function onPickRequested() { if (Player.title !== "") lyricsPicker.show(); }
+                }
             }
 
             QueueBuilder {
