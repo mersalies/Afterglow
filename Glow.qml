@@ -38,13 +38,27 @@ PanelWindow {
     property real flash: 0
     NumberAnimation on flash { id: flashDecay; to: 0; duration: 520; easing.type: Easing.OutCubic; running: false }
 
-    // The two-colour split slowly travels around the screen.
+    // Paused with "glow when paused" on: once the last sparks and the beat flash
+    // have died away the light holds still and nothing is redrawn until play.
+    property bool resting: false
+    Timer {
+        interval: 2500
+        running: win.visible && !Player.isPlaying
+        onTriggered: win.resting = true
+    }
+    Connections {
+        target: Player
+        function onIsPlayingChanged() { if (Player.isPlaying) win.resting = false }
+    }
+
+    // The two-colour split slowly travels around the screen; on pause it stops where it is.
     property real phase: 0
     NumberAnimation on phase {
         from: 0; to: 1
         duration: 14000 / Math.max(0.2, Config.glowSpeed)
         loops: Animation.Infinite
         running: win.visible
+        paused: running && !Player.isPlaying
     }
 
     readonly property color colorA: Player.accent
@@ -102,6 +116,7 @@ PanelWindow {
     ParticleSystem {
         id: sparks
         running: win.visible
+        paused: running && win.resting
     }
 
     ImageParticle {
