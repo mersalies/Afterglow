@@ -31,7 +31,7 @@ FloatingWindow {
 
         Keys.onPressed: e => {
             const ctrl = e.modifiers & Qt.ControlModifier;
-            if (e.key === Qt.Key_Escape) { Config.editLayout = false; menu.open = false; styleMenu.open = false; fxMenu.open = false; glowMenu.open = false; settingsMenu.open = false; builder.hide(); lyricsPicker.hide(); }
+            if (e.key === Qt.Key_Escape) { Config.editLayout = false; menu.open = false; styleMenu.open = false; fxMenu.open = false; viewMenu.open = false; glowMenu.open = false; settingsMenu.open = false; builder.hide(); lyricsPicker.hide(); }
             else if (e.key === Qt.Key_Space) Player.toggle();
             else if (e.key === Qt.Key_Right && ctrl) Player.next();
             else if (e.key === Qt.Key_Left && ctrl) Player.previous();
@@ -52,6 +52,7 @@ FloatingWindow {
             else if (e.key === Qt.Key_BracketRight) Lyrics.nudge(0.25);
             else if (e.key === Qt.Key_BracketLeft) Lyrics.nudge(-0.25);
             else if (e.key === Qt.Key_T && Player.title !== "") lyricsPicker.show();
+            else if (e.key === Qt.Key_D) Desk.toggle();
             else return;
             e.accepted = true;
         }
@@ -270,7 +271,7 @@ FloatingWindow {
             // Lyrics view geometry, in proportions of the window: list block at ~16% from
             // the left, stage centred, compact search + transport centred at the bottom.
             readonly property real dockW: Math.max(250, Math.min(320, width * 0.17))
-            readonly property real dockX: Math.max(m, Math.min(width * 0.16, bar.x - 24 - dockW))
+            readonly property real dockX: Math.max(m, Math.min(width * 0.16, bar.baseX - 24 - dockW))
             readonly property real stageW: Math.max(420, Math.min(760, width * 0.38))
 
             // Pointer activity: moving the mouse brings up the cover cards in the
@@ -279,7 +280,7 @@ FloatingWindow {
             property point lastPointer: Qt.point(-1, -1)
             // Not while a menu or the builder is open: moving over a menu must not
             // flip the centre underneath it.
-            readonly property bool anyMenu: builder.open || menu.open || styleMenu.open || glowMenu.open || settingsMenu.open
+            readonly property bool anyMenu: builder.open || menu.open || styleMenu.open || fxMenu.open || viewMenu.open || glowMenu.open || settingsMenu.open
             readonly property bool showCards: lyricsView && !anyMenu
                 && (Config.centerMode === "cards" || (Config.centerMode === "auto" && pointerActive))
 
@@ -313,8 +314,8 @@ FloatingWindow {
             // backdrop) has its own: shown or not, and where. It sits in its place
             // in the layout until dragged; then it stays where it was dropped (as a
             // share of the free room, so it survives resizes). Double-click: back.
-            readonly property string scene: video.showing ? "Clip" : lyricsView ? "Lyrics" : "Covers"
-            readonly property bool clockShown: Config["clockShow" + scene]
+            readonly property string scene: video.showing ? "Clip" : lyricsView ? "Lyrics" : stage ? "Stage" : "Covers"
+            readonly property bool clockShown: Config.clockEnabled && Config["clockShow" + scene]
             readonly property real clockFx: Config["clock" + scene + "X"]
             readonly property real clockFy: Config["clock" + scene + "Y"]
             readonly property bool clockPlaced: clockFx >= 0 && clockFy >= 0
@@ -322,8 +323,9 @@ FloatingWindow {
                 : lyricsView ? (libDocked ? dockX : m) + (dockW - clock.width) / 2
                 : cx0 + (cx1 - cx0 - clock.width) / 2
             readonly property real clockAutoY: stage ? height * 0.012 : lyricsView ? height * 0.03 : m
-            // The docked library hangs under the clock while the lyrics scene keeps it in place.
-            readonly property bool libUnderClock: Config.clockShowLyrics && !(Config.clockLyricsX >= 0 && Config.clockLyricsY >= 0)
+            // The docked library hangs under the clock's own place in the lyrics scene.
+            // Dragging the clock away does not move the list: the blocks are independent.
+            readonly property bool libUnderClock: Config.clockEnabled && Config.clockShowLyrics
 
             Clock {
                 id: clock
@@ -398,7 +400,7 @@ FloatingWindow {
                     x: full.cx0
                     width: full.cx1 - full.cx0
                     // Under the clock while it stands in its place in this view.
-                    y: Config.clockShowCovers && !(Config.clockCoversX >= 0 && Config.clockCoversY >= 0)
+                    y: Config.clockEnabled && Config.clockShowCovers && !(Config.clockCoversX >= 0 && Config.clockCoversY >= 0)
                         ? full.clockAutoY + clock.height + 8 : full.m
                     height: (lyricLine.visible ? lyricLine.y : search.y) - y - 12
                     Behavior on x { Ease {} }
@@ -448,7 +450,8 @@ FloatingWindow {
                 width: full.stageW
                 x: (full.width - width) / 2
                 y: full.height * 0.24
-                height: search.y - y - 24
+                // By the bar's own place, not where it was dragged: the blocks are independent.
+                height: search.baseY - y - 24
                 sourceComponent: KineticLyrics {
                     maxFont: Math.max(20, Math.min(54, full.height * 0.05)) * Math.max(0.5, Math.min(1.8, Config.lyricsScale))
                 }
@@ -537,10 +540,10 @@ FloatingWindow {
             MouseArea {
                 anchors.fill: parent
                 z: 40
-                visible: menu.open || styleMenu.open || glowMenu.open || settingsMenu.open || (full.narrow && Config.showLibrary)
+                visible: menu.open || styleMenu.open || fxMenu.open || viewMenu.open || glowMenu.open || settingsMenu.open || (full.narrow && Config.showLibrary)
                 onWheel: e => e.accepted = true
                 onClicked: {
-                    if (menu.open || styleMenu.open || glowMenu.open || settingsMenu.open) { menu.open = false; styleMenu.open = false; glowMenu.open = false; settingsMenu.open = false; }
+                    if (menu.open || styleMenu.open || fxMenu.open || viewMenu.open || glowMenu.open || settingsMenu.open) { menu.open = false; styleMenu.open = false; fxMenu.open = false; viewMenu.open = false; glowMenu.open = false; settingsMenu.open = false; }
                     else Config.showLibrary = false;
                 }
                 Rectangle {
@@ -561,7 +564,7 @@ FloatingWindow {
                 y: full.stage && full.libDocked ? full.height * 0.2
                     : full.lyricsView && full.libDocked ? (full.libUnderClock ? full.clockAutoY + clock.height * 0.84 : full.clockAutoY) : full.m
                 width: full.floatSide && full.libDocked ? full.dockW : full.libW
-                height: (full.stage && full.libDocked ? full.height - full.m : full.lyricsView && full.libDocked ? bar.y + bar.height : full.panelBottom) - y
+                height: (full.stage && full.libDocked ? full.height - full.m : full.lyricsView && full.libDocked ? bar.baseY + bar.height : full.panelBottom) - y
                 // On the stage it stands close to the covers, its far edge over the first of them.
                 x: !Config.showLibrary ? -width - 40
                     : full.stage && full.libDocked ? Math.max(full.m + 12, full.width / 2 - (stageDeck.item?.cardSize ?? 280) * 1.55 - width * 0.9 + 60)
@@ -593,30 +596,6 @@ FloatingWindow {
             Connections {
                 target: full
                 function onFloatSideChanged() { if (!full.floatSide) Config.editLayout = false; }
-            }
-
-            // Top left corner of the two floating views: arrange the blocks, and stop.
-            IconButton {
-                z: 81
-                x: full.m
-                y: full.m
-                visible: full.floatSide
-                opacity: Config.editLayout || windowHover.hovered ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 300 } }
-                icon: "move"
-                size: 38
-                iconSize: 18
-                toggled: Config.editLayout
-                tooltip: Config.editLayout ? "Закончить: блоки останутся на местах" : "Двигать блоки: место, наклон, размер"
-                onClicked: Config.editLayout = !Config.editLayout
-                Rectangle {
-                    z: -1
-                    anchors.fill: parent
-                    radius: width / 2
-                    color: Qt.rgba(0, 0, 0, 0.32)
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.14)
-                }
             }
 
             // "Move blocks" is on: say so, and offer the way out.
@@ -678,6 +657,7 @@ FloatingWindow {
                 x: full.stage ? spot.x : full.lyricsView ? bar.x : bar.x + (bar.width - width) / 2
                 Behavior on width { Ease {} }
                 y: full.stage ? spot.y : bar.y - height - 12
+                readonly property real baseY: full.stage ? spot.y : bar.baseY - height - 12
                 height: full.stage ? spot.height : 44
             }
 
@@ -702,22 +682,25 @@ FloatingWindow {
                 id: bar
                 z: 46
                 compact: full.floatSide
-                // On the stage the bar is gone; it stays where the stage's own row
-                // of controls is, so the menus still open from the right place.
-                opacity: full.stage ? 0 : 1
-                visible: opacity > 0.01
-                Behavior on opacity { NumberAnimation { duration: 300 } }
-                readonly property real stageY: stageDeck.item?.rowY ?? full.height - 70
-                width: full.stage ? (stageDeck.item?.rowW ?? 560) : full.lyricsView ? Math.max(560, Math.min(800, full.width * 0.42)) : full.width - full.m * 2
-                x: (full.floatSide ? (full.width - width) / 2 : full.m) + full.barLay.x * full.width
-                y: (full.stage ? stageY : full.height - height - (full.lyricsView ? Math.max(full.m, full.height * 0.11) : full.m)) + full.barLay.y * full.height
-                Behavior on y { Ease {} }
+                // The same bar in every view; on the stage it stands where the
+                // stage's row of controls would be, under the progress line.
+                readonly property real stageY: Math.min(stageDeck.item?.rowY ?? full.height - 70, full.height - height - full.m)
+                width: full.floatSide ? Math.max(560, Math.min(800, full.width * 0.42)) : full.width - full.m * 2
+                // Where it stands before being dragged; the other blocks size and
+                // place themselves by this, so dragging the bar moves only the bar.
+                readonly property real baseX: full.floatSide ? (full.width - width) / 2 : full.m
+                readonly property real baseY: full.stage ? stageY : full.height - height - (full.lyricsView ? Math.max(full.m, full.height * 0.11) : full.m)
+                x: baseX + full.barLay.x * full.width
+                y: baseY + full.barLay.y * full.height
+                // Under the hand while dragging: no easing, so the search stays on it.
+                Behavior on y { enabled: !Config.editLayout; Ease {} }
                 onSourceClicked: menu.open = !menu.open
                 onStyleClicked: { styleMenu.open = !styleMenu.open; fxMenu.open = false; }
+                onViewClicked: { viewMenu.open = !viewMenu.open; styleMenu.open = false; fxMenu.open = false; glowMenu.open = false; settingsMenu.open = false; }
                 onFxClicked: { fxMenu.open = !fxMenu.open; styleMenu.open = false; glowMenu.open = false; settingsMenu.open = false; }
                 onGlowClicked: { glowMenu.open = !glowMenu.open; settingsMenu.open = false; styleMenu.open = false; }
                 onSettingsClicked: { settingsMenu.open = !settingsMenu.open; glowMenu.open = false; styleMenu.open = false; }
-                Behavior on x { Ease {} }
+                Behavior on x { enabled: !Config.editLayout; Ease {} }
                 Behavior on width { Ease {} }
             }
 
@@ -767,6 +750,7 @@ FloatingWindow {
                 dockW: search.width
                 dockH: search.height
                 dockHidden: full.stage
+                instant: Config.editLayout
             }
 
             // Settings and glow menus open at the right edge of the window, just
@@ -789,6 +773,14 @@ FloatingWindow {
 
             StyleMenu {
                 id: styleMenu
+                z: 50
+                x: Math.min(full.width - width - full.m, bar.x + bar.width - width)
+                y: bar.y - height - 10
+                onPicked: open = false
+            }
+
+            ViewMenu {
+                id: viewMenu
                 z: 50
                 x: Math.min(full.width - width - full.m, bar.x + bar.width - width)
                 y: bar.y - height - 10

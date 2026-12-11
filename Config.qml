@@ -91,6 +91,10 @@ Singleton {
     property alias clockOutlineColor: adapter.clockOutlineColor
     property alias clockOutlineColor2: adapter.clockOutlineColor2
     property alias clockOutlineGradient: adapter.clockOutlineGradient
+    property alias clockEnabled: adapter.clockEnabled
+    property alias clockShowStage: adapter.clockShowStage
+    property alias clockStageX: adapter.clockStageX
+    property alias clockStageY: adapter.clockStageY
     property alias clockShowLyrics: adapter.clockShowLyrics
     property alias clockShowCovers: adapter.clockShowCovers
     property alias clockShowClip: adapter.clockShowClip
@@ -112,8 +116,8 @@ Singleton {
     function resetClock() {
         clockScale = 1; clockLayer = "back"; clockFill = "auto"; clockColor = "#ffffff"; clockColor2 = "accent";
         clockAngle = 90; clockOutline = 0; clockOutlineColor = "#000000"; clockOutlineColor2 = "accent";
-        clockOutlineGradient = false; clockShowLyrics = true; clockShowCovers = true; clockShowClip = true;
-        for (const s of ["Lyrics", "Covers", "Clip"]) { root["clock" + s + "X"] = -1; root["clock" + s + "Y"] = -1; }
+        clockOutlineGradient = false; clockEnabled = true; clockShowLyrics = true; clockShowStage = true; clockShowCovers = false; clockShowClip = true;
+        for (const s of ["Lyrics", "Stage", "Covers", "Clip"]) { root["clock" + s + "X"] = -1; root["clock" + s + "Y"] = -1; }
     }
 
     // yt-dlp arguments that let YouTube see a signed-in browser (see youtubeCookies).
@@ -134,6 +138,7 @@ Singleton {
         // (rapid slider changes would otherwise bounce back to older values).
         onFileChanged: if (Date.now() - root.lastSave > 1500) reload()
         onAdapterUpdated: save.restart()
+        onLoaded: if (!adapter.clockCoversOff) { adapter.clockShowCovers = false; adapter.clockCoversOff = true; }
         onLoadFailed: error => {
             if (error === FileViewError.FileNotFound) {
                 mkdir.running = true;
@@ -237,8 +242,15 @@ Singleton {
             property bool clockOutlineGradient: false
             // Per scene (lyrics view, covers view, a music video playing): shown or
             // not, and where it was dragged as a share of the free room (-1 = its place).
+            // All of it: off hides the clock in every scene.
+            property bool clockEnabled: true
             property bool clockShowLyrics: true
-            property bool clockShowCovers: true
+            property bool clockShowStage: true
+            property bool clockShowCovers: false
+            // Set once the covers view lost its clock by default (older configs had it on).
+            property bool clockCoversOff: false
+            property real clockStageX: -1
+            property real clockStageY: -1
             property bool clockShowClip: true
             property real clockLyricsX: -1
             property real clockLyricsY: -1

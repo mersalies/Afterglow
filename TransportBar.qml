@@ -11,6 +11,7 @@ Glass {
     signal sourceClicked
     signal styleClicked
     signal fxClicked
+    signal viewClicked
     signal glowClicked
     signal settingsClicked
     readonly property alias styleButton: styleBtn
@@ -19,6 +20,9 @@ Glass {
 
     radius: height / 2
     height: compact ? 52 : 64
+    // A shade darker than the other glass, so the controls stand out on any backdrop.
+    color: Qt.rgba(0, 0, 0, 0.42)
+    border.color: Qt.rgba(1, 1, 1, 0.14)
 
     // Wheel over the bar: volume.
     WheelHandler {
@@ -272,6 +276,14 @@ Glass {
             onClicked: root.styleClicked()
         }
         IconButton {
+            visible: Desk.available
+            icon: "moon"
+            size: root.compact ? 34 : 38
+            toggled: Desk.cleared
+            tooltip: Desk.cleared ? "Вернуть окна (D)" : "Чистый стол: убрать остальные окна (D)"
+            onClicked: Desk.toggle()
+        }
+        IconButton {
             icon: "fx"
             size: root.compact ? 34 : 38
             toggled: LocalPlayer.fx !== "none"
@@ -288,8 +300,22 @@ Glass {
         IconButton {
             icon: "covers"
             size: root.compact ? 34 : 38
-            tooltip: "Режим: " + Config.viewName(Config.view) + ". Сменить (V)"
-            onClicked: Config.cycleView()
+            tooltip: "Вид: " + Config.viewName(Config.view) + " (V — следующий)"
+            onClicked: root.viewClicked()
+        }
+        // Arrange the blocks: only the two floating views have them.
+        IconButton {
+            readonly property bool can: Config.view !== "covers"
+            icon: "move"
+            size: root.compact ? 34 : 38
+            opacity: can ? 1 : 0.35
+            toggled: Config.editLayout
+            tooltip: !can ? "Двигать блоки можно в «Сцене» и «Витрине»"
+                : Config.editLayout ? "Закончить: блоки останутся на местах" : "Двигать блоки: место, наклон, размер"
+            onClicked: {
+                if (can) Config.editLayout = !Config.editLayout;
+                else Spotify.say("Двигать блоки можно в «Сцене» и «Витрине» — выбери вид кнопкой рядом");
+            }
         }
 
         Rectangle {

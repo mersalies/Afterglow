@@ -30,6 +30,9 @@ Item {
 
     readonly property string style: Config.stageStyle === "dial" ? "dial" : "arc"
     readonly property bool solo: Config.stageFocus
+    // The window's own transport bar stands in for the row of controls, the
+    // same bar as in the other views, so switching views never moves a button.
+    property bool ownControls: false
 
     // Wheel anywhere below the covers: volume.
     WheelHandler {
@@ -273,10 +276,6 @@ Item {
             y: curve.height + 6
             spacing: 10
             Round { id: searchBtn; icon: "search"; tooltip: "Поиск (Q)"; onClicked: root.searchClicked() }
-            Round { icon: "covers"; tooltip: root.style === "dial" ? "Обложки дугой" : "Обложка диском"; onClicked: Config.cycleStageStyle() }
-            Round { icon: "music"; toggled: Config.stageFocus; tooltip: "Одна обложка и строка текста"; onClicked: Config.stageFocus = !Config.stageFocus }
-            Round { icon: "lyrics"; tooltip: "Режим «Сцена»: слова песни по центру (V)"; onClicked: root.lyricsModeClicked() }
-            Round { icon: "gear"; tooltip: "Настройки"; onClicked: root.settingsClicked() }
         }
 
         Movable { key: "seek"; label: "Перемотка и кнопки"; span: root }
@@ -328,6 +327,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
+                visible: root.ownControls
                 text: Player.title || "Ничего не играет"
                 font.family: Theme.font
                 font.pixelSize: 16
@@ -338,6 +338,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
+                visible: root.ownControls
                 text: Player.local && LocalPlayer.loading ? "Загружаю трек…"
                     : [Player.artist, Player.album].filter(s => s).join(" — ")
                 font.family: Theme.font
@@ -350,6 +351,7 @@ Item {
         // lyrics, look and volume on the right.
         Item {
             id: row
+            visible: root.ownControls
             width: parent.width
             y: Math.min(root.height - ctrlBox.y - height - 14, names.y + names.height + Math.max(10, root.height * 0.02))
             height: 52

@@ -27,6 +27,8 @@ Item {
     // The closed bar, in our coordinates.
     property real dockX: 0
     property real dockY: height - 160
+    // The dock follows the bar at once (while blocks are being dragged), no easing.
+    property bool instant: false
     property real dockW: 520
     property real dockH: 44
     // No bar while closed (the stage view opens the sheet from a round button).
@@ -668,8 +670,8 @@ Item {
         y: root.open ? root.dockY + root.dockH - openH : root.dockY
         width: root.open ? openW : root.dockW
         height: root.open ? openH : root.dockH
-        Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+        Behavior on x { enabled: !root.instant; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: !root.instant; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         Behavior on width { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         Behavior on height { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         radius: root.open ? 24 : height / 2

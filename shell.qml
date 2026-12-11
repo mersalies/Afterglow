@@ -26,6 +26,8 @@ ShellRoot {
         function lyricsReset(): void { Lyrics.resetOffset(); }
         // Open "Другой текст" for the playing song.
         function pickLyrics(): void { Lyrics.pickRequested(); }
+        // Clear the desk / bring the windows back (Hyprland).
+        function desk(): void { Desk.toggle(); }
         // Play a music file now (a path or file:// URL): the one from My files if it is
         // there, with its tags and cover, else by its file name.
         function play(path: string): void {

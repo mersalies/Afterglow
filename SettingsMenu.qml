@@ -17,7 +17,7 @@ Glass {
     property string clockPart: "where"
     property real maxHeight: 600
     property string tab: "view"
-    // The clock scene on screen now ("Lyrics", "Covers", "Clip"), for the Часы tab.
+    // The clock scene on screen now ("Lyrics", "Stage", "Covers", "Clip"), for the Часы tab.
     property string scene: "Lyrics"
     onOpenChanged: if (open) { Cache.measure(); }
 
@@ -425,19 +425,33 @@ Glass {
                     visible: root.clockPart === "where"
                     Note {
                         text: "У каждой сцены свои часы. Перетащи их мышью куда нужно, двойной щелчок вернёт на место. Сейчас: <b>"
-                            + ({ Lyrics: "текст", Covers: "обложки", Clip: "клип" })[root.scene] + "</b>."
+                            + ({ Lyrics: "сцена", Stage: "витрина", Covers: "обложки", Clip: "клип" })[root.scene] + "</b>."
                     }
                     SettingSwitch {
-                        label: "В режиме текста"
+                        label: "Показывать часы"
+                        checked: Config.clockEnabled
+                        onToggled: c => Config.clockEnabled = c
+                    }
+                    SettingSwitch {
+                        visible: Config.clockEnabled
+                        label: "В «Сцене»"
                         checked: Config.clockShowLyrics
                         onToggled: c => Config.clockShowLyrics = c
                     }
                     SettingSwitch {
-                        label: "В режиме обложек"
+                        visible: Config.clockEnabled
+                        label: "В «Витрине»"
+                        checked: Config.clockShowStage
+                        onToggled: c => Config.clockShowStage = c
+                    }
+                    SettingSwitch {
+                        visible: Config.clockEnabled
+                        label: "В «Обложках»"
                         checked: Config.clockShowCovers
                         onToggled: c => Config.clockShowCovers = c
                     }
                     SettingSwitch {
+                        visible: Config.clockEnabled
                         label: "Когда на фоне клип"
                         checked: Config.clockShowClip
                         onToggled: c => Config.clockShowClip = c
@@ -446,7 +460,7 @@ Glass {
                         icon: "refresh"
                         label: "Вернуть часы на место"
                         onClicked: {
-                            for (const k of ["Lyrics", "Covers", "Clip"]) { Config["clock" + k + "X"] = -1; Config["clock" + k + "Y"] = -1; }
+                            for (const k of ["Lyrics", "Stage", "Covers", "Clip"]) { Config["clock" + k + "X"] = -1; Config["clock" + k + "Y"] = -1; }
                         }
                     }
 
