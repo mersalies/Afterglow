@@ -613,6 +613,28 @@ Glass {
                     }
                 }
 
+                Account {
+                    platform: "local"
+                    name: "Мои файлы"
+                    linked: Accounts.localStatus === "ok" && Accounts.localTracks.length > 0
+                    info: Accounts.localStatus === "checking" ? "Ищу музыку в папках…"
+                        : Accounts.localStatus === "error" ? "Не получилось прочитать файлы (нужен ffmpeg)"
+                        : Accounts.localTracks.length ? Accounts.localTracks.length + " треков · " + Accounts.localFolders.join(", ")
+                        : Accounts.localFolders.length ? "В " + Accounts.localFolders.join(", ") + " музыки нет"
+                        : "Папка не найдена"
+                    Note { text: "Свои mp3, flac, m4a, ogg, opus… с тегами и обложками. Играет сам Afterglow, в поиске они в библиотеке под любой площадкой. Пусто — папка «Музыка»; несколько папок — через «;»." }
+                    Field {
+                        placeholder: "Папка «Музыка»"
+                        text: Config.musicFolders
+                        onAccepted: t => Config.musicFolders = t
+                    }
+                    Chips {
+                        options: [["scan", Accounts.localStatus === "checking" ? "Ищу…" : "Пересканировать"]]
+                        value: ""
+                        onPicked: Accounts.loadLocal()
+                    }
+                }
+
                 Repeater {
                     model: [
                         ["yandex", "Яндекс Музыка", "https://music.yandex.ru", "приложение Яндекс Музыки или вкладка music.yandex.ru"],

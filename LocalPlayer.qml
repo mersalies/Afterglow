@@ -102,6 +102,17 @@ Singleton {
         if (media) { media.stop(); media.source = ""; }
         if (job) job.running = false;
         item = it;
+        // The user's own file: nothing to fetch.
+        if (String(it.uri).startsWith("file:")) {
+            waitForPre = false;
+            status = "ready";
+            Qt.callLater(() => {
+                if (item !== it || !media) return;
+                media.source = it.uri;
+                media.play();
+            });
+            return;
+        }
         noteFallback(it);
         status = "loading";
         // Already downloading in the background: wait for it instead of racing it.
@@ -159,7 +170,7 @@ Singleton {
     property var pending: []
     function prefetch(list) {
         list.forEach(noteFallback);
-        const want = list.filter(t => t && t.source !== "spotify").map(t => t.uri);
+        const want = list.filter(t => t && t.source !== "spotify" && !String(t.uri).startsWith("file:")).map(t => t.uri);
         pending = want.filter(u => u !== pre.uri);
         if (!pre.running) pre.next();
     }

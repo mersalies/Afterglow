@@ -24,6 +24,7 @@ package() {
     install -Dm755 lyrics-ytm.py "$pkgdir/usr/share/afterglow/lyrics-ytm.py"
     install -Dm755 clip-search.py "$pkgdir/usr/share/afterglow/clip-search.py"
     install -Dm755 ytm-like.py "$pkgdir/usr/share/afterglow/ytm-like.py"
+    install -Dm755 local-library.py "$pkgdir/usr/share/afterglow/local-library.py"
     install -Dm755 catalog.py "$pkgdir/usr/share/afterglow/catalog.py"
     install -Dm644 -t "$pkgdir/usr/share/afterglow/fonts" fonts/YesevaOne-Regular.ttf
     install -Dm644 -t "$pkgdir/usr/share/afterglow/shaders" shaders/edge.frag.qsb shaders/bulge.frag.qsb shaders/clockfill.frag.qsb

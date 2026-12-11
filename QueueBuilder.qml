@@ -79,7 +79,24 @@ Item {
         if (scHist.length)
             out.push({ group: "SoundCloud", kind: "list", id: "sc-history", title: "Из истории", sub: scHist.length + " треков",
                        art: scHist[0].art, platform: "soundcloud", tracks: scHist });
-        return out.filter(t => t.platform === Catalog.platform);
+        // The user's own files show under every platform: all of them, then one tile per album.
+        const mine = Accounts.localTracks;
+        if (mine.length) {
+            out.push({ group: "Мои файлы", kind: "list", id: "local-all", title: "Все мои треки", sub: mine.length + " треков",
+                       art: mine.find(t => t.art)?.art ?? "", platform: "local", tracks: mine });
+            const albums = new Map();
+            for (const t of mine) {
+                const k = (t.albumArtist || t.artist) + "\u0001" + t.album;
+                if (!albums.has(k)) albums.set(k, []);
+                albums.get(k).push(t);
+            }
+            if (albums.size > 1)
+                for (const [k, list] of albums)
+                    out.push({ group: "Мои файлы", kind: "list", id: "local-" + k, title: list[0].album || "Без альбома",
+                               sub: list[0].albumArtist || list[0].artist || list.length + " треков",
+                               art: list.find(t => t.art)?.art ?? "", platform: "local", tracks: list });
+        }
+        return out.filter(t => t.platform === Catalog.platform || t.platform === "local");
     }
 
     // ---- For you (empty query, under the library)

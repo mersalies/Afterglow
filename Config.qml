@@ -46,6 +46,7 @@ Singleton {
     property alias defaultPlayer: adapter.defaultPlayer
     property alias clipQuality: adapter.clipQuality
     property alias soundcloudUser: adapter.soundcloudUser
+    property alias musicFolders: adapter.musicFolders
     property alias searchPlatform: adapter.searchPlatform
     property alias cardsScale: adapter.cardsScale
     property alias volume: adapter.volume
@@ -196,6 +197,8 @@ Singleton {
             property int clipQuality: 480
             // Public SoundCloud profile (soundcloud.com/<name>) whose likes join the library.
             property string soundcloudUser: ""
+            // Folders with the user's own music, separated by ";" ("" = the system's Music folder).
+            property string musicFolders: ""
             // Where the search looks: spotify, youtube-music, soundcloud, youtube.
             property string searchPlatform: "youtube-music"
             // Size of the cover cards in the centre of the lyrics view (multiplier).

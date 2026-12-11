@@ -99,12 +99,12 @@ Singleton {
     readonly property var sourceNames: ({
         "spotify": "Spotify", "spotify-web": "Spotify Web", "yandex": "Яндекс Музыка",
         "youtube-music": "YouTube Music", "youtube": "YouTube", "vk": "VK Музыка", "soundcloud": "SoundCloud",
-        "apple": "Apple Music"
+        "apple": "Apple Music", "local": "Мои файлы"
     })
     readonly property var sourceColors: ({
         "spotify": "#1ed760", "spotify-web": "#1ed760", "yandex": "#ffcc00",
         "youtube-music": "#ff2d55", "youtube": "#ff2d55", "vk": "#2787f5", "soundcloud": "#ff6a1f",
-        "apple": "#fa2d48"
+        "apple": "#fa2d48", "local": "#9b8cff"
     })
     function sourceName(key, p) { return sourceNames[key] ?? p?.identity ?? key; }
     function sourceColor(key) { return sourceColors[key] ?? "#c8c8d0"; }
