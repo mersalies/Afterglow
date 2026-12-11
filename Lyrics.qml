@@ -18,8 +18,50 @@ Singleton {
     property var cache: ({})
 
     // Playback time used for lyrics: a little ahead so a line appears as it is
-    // sung, plus the user's own correction (`lyricsOffset` in config.json).
-    readonly property real now: Player.position + 0.2 + Config.lyricsOffset
+    // sung, plus the user's own corrections: `lyricsOffset` in config.json for
+    // every song, and this song's own nudge (keys [ and ], kept in lyrics-offsets.json).
+    readonly property real now: Player.position + 0.2 + Config.lyricsOffset + trackOffset
+
+    // ---- This song's timing nudge, seconds; positive = words come earlier.
+
+    readonly property real trackOffset: key !== "" ? (offsets.songs[key] ?? 0) : 0
+    // Bumped on every nudge so the timing chip can show itself for a moment.
+    property int nudged: 0
+
+    function nudge(delta) {
+        if (key === "") return;
+        setOffset(Math.round((trackOffset + delta) * 100) / 100);
+    }
+    function resetOffset() { setOffset(0); }
+    function setOffset(v) {
+        v = Math.max(-10, Math.min(10, v));
+        const songs = Object.assign({}, offsets.songs);
+        if (Math.abs(v) < 0.001) delete songs[key]; else songs[key] = v;
+        offsets.songs = songs;   // a new object, so bindings and the file update
+        nudged++;
+    }
+    // "вовремя", "раньше на 0,25 с", "позже на 1 с"
+    function offsetText(v) {
+        if (Math.abs(v) < 0.001) return "вовремя";
+        const n = String(Math.round(Math.abs(v) * 100) / 100).replace(".", ",");
+        return (v > 0 ? "раньше на " : "позже на ") + n + " с";
+    }
+
+    FileView {
+        id: offsetsFile
+        path: Platform.dataDir + "/lyrics-offsets.json"
+        onAdapterUpdated: writeAdapter()
+        onLoadFailed: error => { if (error === FileViewError.FileNotFound) offsetsDir.running = true; }
+        JsonAdapter {
+            id: offsets
+            property var songs: ({})
+        }
+    }
+    Process {
+        id: offsetsDir
+        command: Platform.mkdirCmd(Platform.dataDir)
+        onExited: offsetsFile.writeAdapter()
+    }
 
     readonly property int index: {
         if (!synced || lines.length === 0) return -1;
@@ -32,6 +74,7 @@ Singleton {
         return res;
     }
     readonly property string current: index >= 0 ? lines[index].text : ""
+    readonly property string currentAdlib: index >= 0 ? (lines[index].adlib ?? "") : ""
     // 0..1 progress through the current line (karaoke sweep)
     readonly property real lineProgress: {
         if (index < 0) return 0;
@@ -39,6 +82,26 @@ Singleton {
         const end = index + 1 < lines.length ? lines[index + 1].time : Math.max(start + 4, Player.length);
         return Math.max(0, Math.min(1, (now - start) / Math.max(0.5, end - start)));
     }
+
+    // ---- Instrumental stretches: the intro before the first line, and any gap
+    // where the current line has been sung (same pace estimate as the stage:
+    // ~0.22 s + 0.05 s per letter a word) and the next one is still 6 s or more off.
+    readonly property real minInterlude: 6
+    // Seconds at which the singing of line i is over (estimated).
+    function sungEnd(i) {
+        if (i < 0) return 0;
+        const text = (lines[i].text || "").trim();
+        if (text === "" || text === "♪") return lines[i].time;
+        const words = text.split(/\s+/);
+        return lines[i].time + words.reduce((a, w) => a + 0.22 + 0.05 * w.length, 0);
+    }
+    readonly property real gapStart: synced && index + 1 < lines.length ? sungEnd(index) : 0
+    readonly property real gapEnd: synced && index + 1 < lines.length ? lines[index + 1].time : 0
+    readonly property bool interlude: status === "ready" && synced && gapEnd - gapStart >= minInterlude
+        && now >= gapStart + 1 && now < gapEnd
+    readonly property real interludeLeft: interlude ? gapEnd - now : 0
+    // 1 → 0 through the stretch.
+    readonly property real interludeFrac: interlude ? Math.max(0, Math.min(1, interludeLeft / (gapEnd - gapStart - 1))) : 0
 
     onKeyChanged: debounce.restart()
 
@@ -205,13 +268,25 @@ Singleton {
 
     function finish(k, synced, plain) {
         let entry = { lines: [], synced: false };
-        if (synced) entry = { lines: parseLrc(synced), synced: true };
+        if (synced) entry = { lines: parseLrc(synced).map(splitAdlibs), synced: true };
         else if (plain) entry = {
-            lines: plain.split("\n").filter(l => l.trim() !== "").map(t => ({ time: 0, text: t })),
+            lines: plain.split("\n").filter(l => l.trim() !== "").map(t => splitAdlibs({ time: 0, text: t })),
             synced: false
         };
         cache[k] = entry;
         apply(entry);
+    }
+
+    // Adlibs: the short "(yeah)", "(uh)", "(е-е)" sung around a line leave the line
+    // and go to `adlib`, shown small beside it. A line that is all in brackets
+    // (a backing line of its own) stays as it is.
+    function splitAdlibs(line) {
+        const re = /\s*\(([^()]{1,40})\)\s*/g;
+        const found = [];
+        const main = line.text.replace(re, (m, inner) => { found.push(inner.trim()); return " "; })
+            .replace(/\s+/g, " ").replace(/\s+([,.!?;:…])/g, "$1").trim();
+        if (found.length === 0 || main === "" || main === "♪") return { time: line.time, text: line.text, adlib: "" };
+        return { time: line.time, text: main, adlib: found.join(" · ") };
     }
 
     function cleanTitle(t) {

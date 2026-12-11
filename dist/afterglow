@@ -2,16 +2,17 @@
 # Afterglow launcher.
 #   afterglow              start (no-op if already running)
 #   afterglow glow|lyrics|toggle|next|previous
+#   afterglow lyricsEarlier|lyricsLater|lyricsReset   (this song's lyrics timing)
 #   afterglow quit
 APP_DIR="${AFTERGLOW_DIR:-/usr/share/afterglow}"
 
 case "$1" in
-    glow|lyrics|toggle|next|previous)
+    glow|lyrics|toggle|next|previous|lyricsEarlier|lyricsLater|lyricsReset)
         exec qs ipc -p "$APP_DIR" call afterglow "$1" ;;
     quit)
         exec qs kill -p "$APP_DIR" ;;
     -h|--help)
-        sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
 exec qs -n -d -p "$APP_DIR" "$@"

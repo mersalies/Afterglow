@@ -48,6 +48,9 @@ FloatingWindow {
             }
             else if (e.key === Qt.Key_Q || e.key === Qt.Key_Slash) builder.show("");
             else if (e.key === Qt.Key_V) Config.cycleView();
+            // Lyrics timing for this song: ] words earlier, [ later, by a quarter second.
+            else if (e.key === Qt.Key_BracketRight) Lyrics.nudge(0.25);
+            else if (e.key === Qt.Key_BracketLeft) Lyrics.nudge(-0.25);
             else return;
             e.accepted = true;
         }
@@ -717,10 +720,21 @@ FloatingWindow {
             }
 
             ClipChip {
+                id: clipChip
                 z: 48
                 anchors.top: parent.top
                 anchors.right: parent.right
                 anchors.margins: full.m
+                hovered: windowHover.hovered
+            }
+
+            LyricsTimingChip {
+                z: 48
+                // Under the clip chip when that one shows, in its place when not.
+                y: clipChip.visible ? clipChip.y + clipChip.height + 8 : full.m
+                anchors.right: parent.right
+                anchors.rightMargin: full.m
+                Behavior on y { NumberAnimation { duration: 200 } }
                 hovered: windowHover.hovered
             }
 

@@ -67,7 +67,11 @@ Item {
         return idx;
     }
 
+    // In an instrumental stretch the sung line leaves the stage for a music note.
+    readonly property bool interlude: lyricsMode && Lyrics.interlude
+
     readonly property string key: !Player.hasPlayer ? ""
+        : interlude ? "I" + Lyrics.index + "\u0001" + Lyrics.key
         : lyricsMode ? "L" + Lyrics.index + "." + phraseIndex + "\u0001" + Lyrics.key
         : "T" + Player.title + "\u0001" + Player.artist
 
@@ -82,7 +86,9 @@ Item {
         if (key === "") return;
 
         let props;
-        if (lyricsMode) {
+        if (interlude) {
+            props = { text: "♪", timed: false };
+        } else if (lyricsMode) {
             const ph = phrases[phraseIndex];
             props = {
                 text: ph.words.join(" "),
@@ -174,6 +180,40 @@ Item {
         font.pixelSize: Math.max(15, root.maxFont * 0.22)
         font.weight: Font.Medium
         color: Theme.textSecondary
+    }
+
+    // Adlibs ("yeah", "uh") of the current line rise beside it, small, and melt
+    // away before the line is over.
+    Text {
+        id: adlib
+        readonly property string say: root.lyricsMode && !root.interlude ? Lyrics.currentAdlib : ""
+        readonly property var lay: root.stage ? root.stage.layout : null
+        property real rise: 0
+        // Keeps the words while it fades out after the line.
+        property string shownSay: ""
+        onSayChanged: if (say !== "") { shownSay = say; rise = 0; riseAnim.restart(); }
+        NumberAnimation on rise { id: riseAnim; from: 0; to: 1; duration: 3200; easing.type: Easing.OutCubic; running: false }
+
+        text: shownSay
+        x: Math.min(root.width - width, root.width / 2 + (lay ? lay.radius * 0.45 : 0))
+        y: (lay ? lay.top : root.height / 2) - height - 6 - rise * Math.max(14, root.maxFont * 0.35)
+        rotation: -6
+        opacity: say !== "" ? Math.min(1, rise * 6) * (1 - Math.max(0, rise - 0.7) / 0.3 * 0.6) : 0
+        Behavior on opacity { NumberAnimation { duration: 260 } }
+        visible: opacity > 0.01
+        font.family: Theme.font
+        font.pixelSize: Math.max(14, root.maxFont * 0.34)
+        font.italic: true
+        font.weight: Font.DemiBold
+        color: Qt.lighter(Player.accent, 1.25)
+    }
+
+    // Seconds to the next line during an instrumental stretch (the intro too).
+    InterludeNote {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: (root.stage ? root.stage.textBottom : parent.height / 2) + (root.lyricsMode ? 14 : 48)
+        Behavior on y { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+        fontSize: Math.max(16, root.maxFont * 0.3)
     }
 
     Text {
