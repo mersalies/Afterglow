@@ -15,6 +15,8 @@ Singleton {
     property alias glowWidth: adapter.glowWidth
     property alias glowWhenPaused: adapter.glowWhenPaused
     property alias glowAboveFullscreen: adapter.glowAboveFullscreen
+    property alias glowSides: adapter.glowSides
+    property alias glowOffScreens: adapter.glowOffScreens
     property alias glowLine: adapter.glowLine
     property alias glowSpeed: adapter.glowSpeed
     property alias glowReact: adapter.glowReact
@@ -142,6 +144,8 @@ Singleton {
             property int glowWidth: 110
             property bool glowWhenPaused: false
             property bool glowAboveFullscreen: false
+            property string glowSides: "all"   // "all", "bottom", "top", "corners"
+            property var glowOffScreens: []    // monitor names with no light
             // Edge light fine-tuning (also in the glow menu in the app):
             property real glowLine: 2.4        // line thickness, px
             property real glowSpeed: 1.0       // how fast colours and streaks travel
