@@ -27,7 +27,8 @@ Singleton {
     readonly property string conf: [
         "[general]",
         "bars = " + bars,
-        "framerate = 45",
+        // Light mode reads the spectrum less often.
+        "framerate = " + (Power.light ? 20 : 45),
         "autosens = 1",
         "lower_cutoff_freq = 40",
         "higher_cutoff_freq = 12000",
@@ -89,6 +90,9 @@ Singleton {
         interval: 2000
         onTriggered: if (root.wanted) cava.running = true
     }
+
+    // A new frame rate needs a new cava (the restart timer brings it back).
+    onConfChanged: if (cava.running) cava.running = false
 
     onWantedChanged: if (!wanted) {
         levels = new Array(bars).fill(0);

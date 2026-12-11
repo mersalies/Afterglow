@@ -28,6 +28,13 @@ Singleton {
     }
 
     // Should the glow be drawn on this screen?
+    // A fullscreen window (a game, a film) on the workspace this screen shows.
+    function fullscreenOn(screen) {
+        if (!hyprland || !screen) return false;
+        const m = Hyprland.monitors.values.find(x => x.name === screen.name);
+        return m?.activeWorkspace?.hasFullscreen ?? false;
+    }
+
     function glowsOn(screen) {
         if (!Config.glowFollowsWindow || !hyprland) return true;
         return toplevel !== null && visibleNow && monitorName === screen.name;

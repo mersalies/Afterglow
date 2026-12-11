@@ -28,7 +28,8 @@ Singleton {
     readonly property bool synced: videoDuration > 0 && Player.length > 0
         && Math.abs(videoDuration - Player.length) < 25
 
-    readonly property bool enabled: Config.videoBackground
+    // Light mode: no clips (no downloads, no video decoding); the cover shows instead.
+    readonly property bool enabled: Config.videoBackground && !Power.light
     onEnabledChanged: if (enabled && status === "idle") debounce.restart()
 
     readonly property string cacheDir: Platform.cacheDir

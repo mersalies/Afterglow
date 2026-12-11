@@ -26,11 +26,14 @@ PanelWindow {
         && (Player.isPlaying || Config.glowWhenPaused)
         && AppWindow.glowsOn(modelData)
         && !(Config.glowOffScreens ?? []).includes(modelData.name)
+        // Behind a fullscreen window nobody sees it: stop drawing (unless asked to stay on top).
+        && (Config.glowAboveFullscreen || !AppWindow.fullscreenOn(modelData))
 
     // Part of the edge that is lit (shader `sides`), and which spark segments throw.
     readonly property int sides: ({ bottom: 1, top: 2, corners: 3 })[Config.glowSides] ?? 0
     function sparksAt(direction) {
         // Sparks along the lit edges only; corners light too little edge for them.
+        if (Power.light) return false;   // light mode: no sparks
         return sides === 0 || (sides === 1 && direction === 270) || (sides === 2 && direction === 90);
     }
     visible: shown || light.opacity > 0.01
@@ -66,7 +69,8 @@ PanelWindow {
         duration: 14000 / Math.max(0.2, Config.glowSpeed)
         loops: Animation.Infinite
         running: win.visible
-        paused: running && !Player.isPlaying
+        // Light mode: the colours hold still too; the line still breathes with the bass.
+        paused: running && (!Player.isPlaying || Power.light)
     }
 
     readonly property color colorA: Player.accent
@@ -125,7 +129,7 @@ PanelWindow {
     ParticleSystem {
         id: sparks
         running: win.visible
-        paused: running && win.resting
+        paused: running && (win.resting || Power.light)
     }
 
     ImageParticle {

@@ -10,6 +10,7 @@ Glass {
 
     readonly property bool busy: Clip.status === "searching" || Clip.status === "loading"
     readonly property string label: !Config.videoBackground ? "Клипы выключены"
+        : Power.light ? "Облегчённый режим: без клипа"
         : Clip.status === "searching" ? "Ищу клип…"
         : Clip.status === "loading" ? "Загружаю клип…"
         : Clip.status === "ready" ? Clip.videoTitle

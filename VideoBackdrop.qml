@@ -8,7 +8,7 @@ import QtQuick.Effects
 Item {
     id: root
 
-    readonly property bool wanted: Config.videoBackground && Clip.streamUrl !== ""
+    readonly property bool wanted: Clip.enabled && Clip.streamUrl !== ""
 
     // The video player (and FFmpeg behind it, ~70 MB) exists only while there is
     // a clip to show.

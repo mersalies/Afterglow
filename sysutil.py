@@ -196,6 +196,23 @@ def cmd_timeout(secs, *cmd):
     return r.returncode
 
 
+def cmd_power():
+    """Prints "battery saver": 1/0 each, from GetSystemPowerStatus (Windows) or sysfs."""
+    on_battery = saver = 0
+    if WINDOWS:
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("ac", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("percent", ctypes.c_ubyte),
+                        ("saver", ctypes.c_ubyte), ("life", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+        st = Status()
+        if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+            on_battery = 1 if st.ac == 0 else 0
+            saver = 1 if st.saver & 1 else 0
+    out(f"{on_battery} {saver}")
+    return 0
+
+
 def cmd_open(url):
     if WINDOWS:
         os.startfile(url)  # noqa: the protocol handler (spotify:, https:) decides
@@ -283,6 +300,8 @@ def main(argv):
             sys.stdout.buffer.write(f.read())
     elif cmd == "timeout":
         return cmd_timeout(*args)
+    elif cmd == "power":
+        return cmd_power()
     elif cmd == "open":
         return cmd_open(args[0])
     elif cmd == "spectrum":

@@ -691,6 +691,18 @@ Glass {
                     onPicked: v => Config.defaultPlayer = v
                 }
 
+                SettingHeading { text: "Облегчённый режим" }
+                Note {
+                    text: "Без искр, цвета подсветки не бегут, спектр читается реже, клипы не грузятся (на фоне обложка). "
+                        + "Подсветка и так не рисуется, пока на её мониторе открыто полноэкранное окно."
+                        + (Power.light ? "<br><b>Сейчас включён: " + Power.reason + ".</b>" : "")
+                }
+                Chips {
+                    options: [["auto", "На батарее и в энергосбережении"], ["on", "Всегда"], ["off", "Никогда"]]
+                    value: Config.lightMode
+                    onPicked: v => Config.lightMode = v
+                }
+
                 SettingHeading { text: "Клип на фоне" }
                 SettingSwitch {
                     label: "Показывать клип, если он есть"
