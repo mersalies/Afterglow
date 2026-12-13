@@ -3,8 +3,8 @@ import QtQuick.Effects
 import Quickshell.Widgets
 
 // Cover carousel: what played before on the left (history, each track once), the
-// playing track in the middle, what plays next on the right (Afterglow's queue,
-// or Spotify's own queue when ours is empty). Scroll or drag to browse;
+// playing track in the middle, what plays next on the right (Afterglow's queue
+// while it drives playback, else Spotify's own next tracks). Scroll or drag to browse;
 // click a side card to play it. Drifts back to the current track when idle.
 Item {
     id: flow
@@ -13,9 +13,9 @@ Item {
     readonly property var past: History.tracks
         .filter(t => !(t.title === Player.title && t.artist === Player.artist))
         .slice(0, 6).reverse()
-    readonly property bool ownQueue: Queue.items.length > 0
-    readonly property var upcoming: ownQueue ? Queue.items.slice(0, 6)
-        : Spotify.connected && Player.source === "spotify" ? Spotify.queue.slice(0, 6) : []
+    // While Spotify plays a playlist by itself, its next tracks (our queue waits).
+    readonly property bool ownQueue: Queue.ownNext
+    readonly property var upcoming: Queue.upcoming.slice(0, 6)
     readonly property var current: isCurrentTrack ? {
         title: Player.title, artist: Player.artist, album: Player.album,
         art: Player.localArt || Player.artUrl, uri: Player.trackUri, now: true
@@ -224,7 +224,7 @@ Item {
                         Player.toggle();
                     } else if (card.index > flow.home && card.modelData.uri) {
                         if (flow.ownQueue) Queue.playAt(card.index - flow.home - 1);
-                        else Queue.playNow(card.modelData);
+                        else Spotify.playNext(card.modelData);
                     } else {
                         History.play(card.modelData);
                     }

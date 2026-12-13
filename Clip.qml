@@ -299,12 +299,11 @@ Singleton {
 
     // ---- Prefetch the next Spotify track's clip while this one plays
 
-    readonly property var upNext: Queue.items[0]
-        ?? (Spotify.connected && Player.source === "spotify" ? (Spotify.queue[0] ?? null) : null)
+    readonly property var upNext: Queue.upcoming[0] ?? null
     // Spotify's queue lists every artist ("Егор Крид, OG Buda, …"), while the app
     // reports only the first one: key the prefetch the way the track will play.
     readonly property string upNextArtist: !upNext ? ""
-        : Queue.items[0] ? (upNext.artist || "") : (upNext.artist || "").split(", ")[0]
+        : Queue.ownNext ? (upNext.artist || "") : (upNext.artist || "").split(", ")[0]
     readonly property string upNextKey: upNext ? keyFor(upNextArtist, upNext.title) : ""
     onUpNextKeyChanged: prefetchDelay.restart()
 

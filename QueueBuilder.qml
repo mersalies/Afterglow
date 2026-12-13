@@ -732,7 +732,7 @@ Item {
                     Action {
                         visible: (albumView.album?.uri ?? "") !== "" && albumView.album?.platform === "spotify"
                         icon: "refresh"; label: "В Spotify"
-                        onClicked: { Spotify.playContext(albumView.album.uri, true); root.hide(); }
+                        onClicked: { Spotify.playContext(albumView.album.uri, true, albumView.album.title); root.hide(); }
                     }
                 }
 
@@ -1181,10 +1181,10 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !input.text
                         text: root.open ? "Артист, альбом или трек в " + Catalog.platformName(Catalog.platform) + " — или вставь ссылку"
-                            : Queue.items.length > 0 ? "Далее: " + Queue.items[0].title + (Queue.items[0].artist ? " — " + Queue.items[0].artist : "")
+                            : Queue.upcoming.length > 0 ? "Далее: " + Queue.upcoming[0].title + (Queue.upcoming[0].artist ? " — " + Queue.upcoming[0].artist : "")
                             : "Поиск в " + Catalog.platformName(Catalog.platform)
                         font: input.font
-                        color: !root.open && Queue.items.length > 0 ? Theme.textSecondary : Theme.textTertiary
+                        color: !root.open && Queue.upcoming.length > 0 ? Theme.textSecondary : Theme.textTertiary
                         elide: Text.ElideRight
                         width: parent.width
                     }

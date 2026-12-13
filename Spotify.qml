@@ -23,6 +23,8 @@ Singleton {
     property var playlists: []   // [{ id, name, image, count, uri }]
     property var liked: []
     property var queue: []
+    // Where Spotify is playing from: { uri, name }, null when unknown or a lone track.
+    property var context: null
     property var openList: null  // { id, name, uri, tracks, loading, message }
     // Short confirmation shown above the transport bar.
     property string notice: ""
@@ -109,6 +111,7 @@ Singleton {
         playlists = [];
         liked = [];
         queue = [];
+        context = null;
         openList = null;
     }
 
@@ -385,6 +388,28 @@ Singleton {
             }
             else if (code === 204) queue = [];
         });
+        // What the queue comes from: the user may have started it in the Spotify app.
+        api("GET", "/me/player/currently-playing", null, (code, d) => {
+            if (code === 204 || (code === 200 && !d?.context)) { context = null; return; }
+            if (code !== 200) return;
+            const uri = d.context.uri ?? "";
+            if (context?.uri === uri) return;
+            context = uri ? { uri, name: contextName(uri) } : null;
+        });
+    }
+
+    // A readable name for a context URI, from what Afterglow already knows.
+    function contextName(uri, fallback) {
+        if (!uri) return "";
+        if (uri === likedUri || /:collection(:tracks)?$/.test(uri)) return "Любимые треки";
+        const pl = playlists.find(p => p.uri === uri);
+        if (pl) return pl.name;
+        if (openList?.uri === uri) return openList.name;
+        if (fallback) return fallback;
+        return uri.includes(":album:") ? "Альбом" : uri.includes(":artist:") ? "Исполнитель" : "Плейлист";
+    }
+    function setContext(uri, name) {
+        context = uri ? { uri, name: contextName(uri, name) } : null;
     }
 
     function open(pl) {
@@ -422,17 +447,39 @@ Singleton {
 
     // Play a whole playlist (or liked songs) in Spotify, optionally shuffled.
     // Works for playlists whose tracks the API will not list.
-    function playContext(contextUri, shuffle) {
+    // Shuffled, it starts on a random track (Spotify alone tends to start on the first).
+    function playContext(contextUri, shuffle, name) {
         if (!contextUri) return;
-        Queue.release();
+        Queue.park();
+        setContext(contextUri, name);
         if (!connected) { playViaApp(contextUri); return; }
         const t = ++playTicket;
+        const body = { context_uri: contextUri };
+        const n = contextSize(contextUri);
+        if (shuffle && n > 1) body.offset = { position: Math.floor(Math.random() * n) };
         pickDevice(id => {
             if (t !== playTicket) return;
             const dev = id ? "&device_id=" + id : "";
             api("PUT", "/me/player/shuffle?state=" + (shuffle ? "true" : "false") + dev, null,
-                () => sendPlay({ context_uri: contextUri }, contextUri));
+                () => sendPlay(body, contextUri));
         });
+    }
+    // How many tracks a context holds, when known (0 otherwise).
+    function contextSize(uri) {
+        if (uri === likedUri) return liked.length;
+        if (openList?.uri === uri && openList.tracks.length) return openList.tracks.length;
+        return playlists.find(p => p.uri === uri)?.count ?? 0;
+    }
+
+    // A track from what plays next: inside the current context, so Spotify carries on
+    // there; with no context, through Afterglow's queue.
+    function playNext(t) {
+        if (connected && context?.uri && t?.source === "spotify") {
+            Queue.park();
+            play(t.uri, context.uri);
+        } else {
+            Queue.playNow(t);
+        }
     }
 
     // ---- Where to play
@@ -464,6 +511,7 @@ Singleton {
     property int playTicket: 0
     function cancelPlay() {
         playTicket++;
+        context = null;
         waiting = null;
         devicePoll.stop();
     }
@@ -528,11 +576,21 @@ Singleton {
     function play(uri, contextUri) {
         if (!uri) return;
         playTicket++;
+        setContext(contextUri);
         if (!connected) { playViaApp(uri); return; }
         sendPlay(contextUri ? { context_uri: contextUri, offset: { uri } } : { uris: [uri] }, uri);
     }
 
     function playTrack(uri) { play(uri, ""); }
+
+    // Add to Spotify's own "next up" (plays before the rest of the playlist).
+    function enqueue(t) {
+        api("POST", "/me/player/queue?uri=" + encodeURIComponent(t.uri), null, code => {
+            if (code >= 200 && code < 300) { say("Следующим в Spotify: " + t.title); refresh.restart(); }
+            else if (code === 429) say("Spotify ограничил запросы, попробуй позже");
+            else say("Spotify не добавил трек в очередь");
+        });
+    }
 
     function say(text) {
         notice = text;

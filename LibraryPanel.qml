@@ -303,8 +303,8 @@ Glass {
                     x: 4
                     spacing: 6
                     visible: (Spotify.openList?.uri ?? "") !== ""
-                    Pill { icon: "play"; label: "Играть"; onClicked: Spotify.playContext(Spotify.openList.uri, false) }
-                    Pill { icon: "refresh"; label: "Перемешать"; onClicked: Spotify.playContext(Spotify.openList.uri, true) }
+                    Pill { icon: "play"; label: "Играть"; onClicked: Spotify.playContext(Spotify.openList.uri, false, Spotify.openList.name) }
+                    Pill { icon: "refresh"; label: "Перемешать"; onClicked: Spotify.playContext(Spotify.openList.uri, true, Spotify.openList.name) }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: (Spotify.openList?.tracks?.length ?? 0) > 0
@@ -337,12 +337,12 @@ Glass {
                         nextable: true
                         onQueued: Queue.add(modelData)
                         onQueuedNext: Queue.addNext(modelData)
-                        // With nothing queued, play inside the playlist so Spotify carries
-                        // on through it; with a queue, play just this track and keep the queue.
+                        // Play inside the playlist so Spotify carries on through it; the
+                        // queue steps aside (it waits in "Далее").
                         onClicked: {
                             const ctx = Spotify.openList?.uri ?? "";
-                            if (Queue.items.length === 0 && ctx && Spotify.connected) {
-                                Queue.release();
+                            if (ctx && Spotify.connected) {
+                                Queue.park();
                                 Spotify.play(modelData.uri, ctx);
                             } else {
                                 Queue.playNow(modelData);

@@ -34,8 +34,21 @@ Singleton {
         };
     }
 
+    // While Spotify plays a playlist by itself (the queue set aside), a Spotify track
+    // goes to Spotify's own "next up", so it plays right after the current one.
+    readonly property bool spotifyLeads: !active && Spotify.connected && Player.source === "spotify" && Player.hasPlayer
+    // What plays next, wherever it comes from: our queue unless Spotify leads.
+    readonly property bool ownNext: !spotifyLeads && items.length > 0
+    readonly property var upcoming: spotifyLeads ? Spotify.queue : items
+    function toSpotify(t) {
+        if (!spotifyLeads || norm(t).source !== "spotify") return false;
+        Spotify.enqueue(t);
+        return true;
+    }
+
     function add(t) {
         if (!t?.uri) return;
+        if (toSpotify(t)) return;
         // The user's own tracks go before autoplay picks.
         const at = items.findIndex(x => x.auto);
         const next = items.slice();
@@ -47,6 +60,7 @@ Singleton {
 
     function addNext(t) {
         if (!t?.uri) return;
+        if (toSpotify(t)) return;
         items = [norm(t)].concat(items);
         Spotify.say("Следующим: " + t.title);
         prefetchNext();
@@ -211,6 +225,13 @@ Singleton {
     function release() {
         active = false;
         current = null;
+    }
+
+    // The user started a playlist or album in Spotify: the queue steps aside and
+    // waits (shown as set aside); autoplay picks are dropped, they were only filler.
+    function park() {
+        release();
+        if (items.some(x => x.auto)) items = items.filter(x => !x.auto);
     }
 
     // Download the next three non-Spotify tracks ahead of time.
