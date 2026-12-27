@@ -8,6 +8,7 @@ plugged in later get one too. Prints the frame rate of each when it ends.
 """
 
 import os
+import signal
 import sys
 
 from PySide6.QtCore import QTimer, QUrl
@@ -20,6 +21,9 @@ SHADER = os.path.join(os.path.dirname(HERE), "shaders", "edge.frag.qsb")
 
 def main():
     seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 20
+    # Python sees Ctrl+C only when its own code runs, which is almost never here:
+    # let the system end the program at once.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     app = QGuiApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
     engine = QQmlEngine()
