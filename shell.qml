@@ -5,6 +5,12 @@ import Quickshell
 import Quickshell.Io
 
 ShellRoot {
+    // The installed app does not follow its own files: a package upgrade replaces
+    // them one by one, and a reload in the middle of that takes the player down. The
+    // new version starts with the next launch. From a working copy edits still show
+    // at once.
+    Component.onCompleted: if (!Platform.windows && Quickshell.shellDir.startsWith("/usr/")) Quickshell.watchFiles = false
+
     MainWindow {}
 
     Variants {

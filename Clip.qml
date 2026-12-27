@@ -10,6 +10,8 @@ import Quickshell.Io
 // official music videos; only without one does the YouTube search (yt-dlp) count.
 // Only uploads that look like real clips are picked automatically; the user can
 // step through other candidates, and the choice per track is remembered.
+// A clip YouTube will not give (blocked, removed, private) makes way for the next
+// fitting one, for the playing track and for the one being prepared.
 // The playing track's clip always comes first; once it is settled, the next
 // track's clip is found and downloaded ahead (see UpNext).
 Singleton {
@@ -59,6 +61,7 @@ Singleton {
         streamUrl = "";
         cancel();
         waitAhead = false;
+        searches = 0;
         // Prepared ahead (or played before): no need to wait for tidier tags.
         debounce.interval = cache.picks[key] || ahead?.key === key ? 250 : 1200;
         debounce.restart();
@@ -82,7 +85,10 @@ Singleton {
         dropAhead();
         const saved = cache.picks[key];
         if (saved?.none) { status = "none"; return; }
-        if (saved?.id) { use(saved); return; }
+        pickAny = false;
+        const known = playable(key);
+        if (known) { use(known); return; }
+        if (noClip[key]) { status = "none"; return; }
         find(false);
     }
 
@@ -113,14 +119,15 @@ Singleton {
 
     function query(artist, title) {
         const s = song(artist, title);
-        return "ytsearch8:" + s.artist + " " + s.title + " official video";
+        return "ytsearch20:" + s.artist + " " + s.title + " official video";
     }
 
     readonly property string helper: Quickshell.shellDir + "/clip-search.py"
     function searchCommand(artist, title) {
         const s = song(artist, title);
-        return Platform.py(helper, [s.artist, s.title, "--", "yt-dlp", "--no-warnings"]
-            .concat(Config.ytCookieArgs(), ["--flat-playlist", "-J", query(artist, title)]), true);
+        const skip = Object.keys(dead);
+        return Platform.py(helper, (skip.length ? ["--skip=" + skip.join(",")] : []).concat([s.artist, s.title, "--", "yt-dlp", "--no-warnings"],
+            Config.ytCookieArgs(), ["--flat-playlist", "-J", query(artist, title)]), true);
     }
 
     function rank(entries, artist, title, length) {
@@ -128,14 +135,15 @@ Singleton {
         const want = plain(s.title);
         const who = plain(s.artist.split(/,|&|\bx\b|\bw\/|\bfeat|\bft\./i)[0]);
         // Reactions and breakdowns name the clip too ("… СМОТРИТ КЛИП: …").
-        const bad = /lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\blive\b|cover|karaoke|караоке|nightcore|\b8d\b|instrumental|минус|reacts?\b|reaction|реакц|смотрит|слушает|разбор|разбира|breakdown|review|обзор|пароди|parody|tiktok|visualizer|snippet/;
+        const bad = /lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\brmx\b|\blive\b|cover|karaoke|караоке|nightcore|\b8d\b|instrumental|минус|reacts?\b|reaction|реакц|смотрит|слушает|разбор|разбира|breakdown|review|обзор|пароди|parody|tiktok|visualizer|snippet/;
         return entries.filter(e => e && e.id).map(e => {
             const t = plain(e.title || "");
             const ch = plain(e.channel || e.uploader || "");
             let s = 0;
             const match = !!want && t.includes(want);
             s += match ? 3 : -4;
-            if (who && (t.includes(who) || ch.includes(who))) s += 2;
+            const byArtist = !who || t.includes(who) || ch.includes(who);
+            if (who && byArtist) s += 2;
             if (who && ch.includes(who)) s += 1;   // the artist's own channel
             // Loose on purpose: uploaders misspell "Official" ("Offical Video") all the time.
             const clip = !!e.official || /\bvideo\b|видео|клип|\bclip\b|\bmv\b/.test(t) || ch.endsWith("vevo");
@@ -146,13 +154,56 @@ Singleton {
             const d = e.duration || 0;
             if (!d) s -= 1;
             else if (length > 0) s += (d - length >= -15 && d - length <= 120) ? 2 : -2;
-            return { id: e.id, title: e.title || "", duration: d, score: s, clip, match, junk, official: !!e.official };
+            return { id: e.id, title: e.title || "", duration: d, score: s, clip, match, junk, byArtist, official: !!e.official };
         }).sort((a, b) => b.score - a.score);
     }
 
     // Picked on its own only when it is this song: the artist's official videos of
-    // other songs score high too.
-    function good(c) { return c && c.clip && c.match && !c.junk && c.score >= 5; }
+    // other songs score high too, and so do other people's official ones of the same name.
+    function good(c) { return c && c.clip && c.match && !c.junk && (c.byArtist || !c.official) && c.score >= 5; }
+
+    // ---- Videos YouTube does not give
+
+    // Remembered only until Afterglow closes: a country block goes away with a VPN.
+    property var dead: ({})        // video id -> true
+    property var noClip: ({})      // track key -> true: every fitting clip was dead
+    property var standIn: ({})     // track key -> clip shown while the user's own pick is dead
+    property int searches: 0       // for the playing track; each dead clip may ask for one more
+
+    // The remembered clip, or its stand-in, unless dead.
+    function playable(k) {
+        return [cache.picks[k], standIn[k]].find(c => c?.id && !dead[c.id]) ?? null;
+    }
+    // A clip found by itself: remembered, but never over one the user picked.
+    function settlePick(k, c) {
+        if (cache.picks[k]?.mine) standIn[k] = c; else remember(k, c);
+    }
+
+    // This video is gone, and not a refusal of us: "try again later", a blocked address,
+    // a sign-in check or no network.
+    function gone(err) {
+        return /video unavailable|video is (not available|unavailable|private|no longer available)|private video|has been removed|blocked (it|in your country|due to|on copyright)|not available in your country|not made this video available|has been terminated|members-only|confirm your age/i.test(err)
+            && !/try again later|rate.?limit|not a bot|your ip|captcha/i.test(err);
+    }
+    // The best clip still worth trying; `any` = the user steps through them all.
+    function alive(list, any) { return list.find(c => !dead[c.id] && (any || good(c))) ?? null; }
+
+    // The playing track's clip is dead: the next one, then another search without
+    // the dead ones (an official match hides the rest of YouTube), three at most.
+    function tryOther() {
+        if (!enabled) { status = "idle"; return; }
+        const c = alive(candidates, pickAny);
+        if (c) {
+            choice = candidates.indexOf(c);
+            use(c);
+            if (pickAny) remember(key, c, true); else settlePick(key, c);
+        } else if (searches < 3) {
+            find(pickAny);
+        } else {
+            noClip[key] = true;
+            status = "none";
+        }
+    }
 
     function parse(text) {
         try { return JSON.parse(text).entries || []; } catch (e) { return []; }
@@ -174,6 +225,7 @@ Singleton {
         pickAny = any;
         takeOver();
         if (searchJob) return;     // already looking for this track
+        searches++;
         status = "searching";
         searchJob = searchComp.createObject(root, {
             command: searchCommand(Player.artist, Player.title)
@@ -193,12 +245,13 @@ Singleton {
                 root.searchJob = null;
                 const ranked = code === 0 ? root.rank(root.parse(found), Player.artist, Player.title, Player.length) : [];
                 root.candidates = ranked;
-                const best = ranked[0];
-                if (best && (root.pickAny || root.good(best))) {
-                    root.choice = 0;
+                const best = root.alive(ranked, root.pickAny);
+                if (best) {
+                    root.choice = ranked.indexOf(best);
                     root.use(best);
-                    root.remember(root.key, best);
+                    if (root.pickAny) root.remember(root.key, best, true); else root.settlePick(root.key, best);
                 } else {
+                    if (code === 0 && !root.pickAny && (root.searches > 1 || root.dead[cache.picks[root.key]?.id])) root.noClip[root.key] = true;
                     root.status = "none";
                 }
             }
@@ -242,7 +295,9 @@ Singleton {
         }
     }
 
+    property string before: ""   // file shown until now, when only its quality changes
     function use(c) {
+        before = "";
         takeOver();
         videoId = c.id;
         videoTitle = c.title || "";
@@ -262,8 +317,10 @@ Singleton {
     Connections {
         target: Config
         function onClipQualityChanged() {
-            if (root.videoId !== "" && !root.searchJob)
-                root.use({ id: root.videoId, title: root.videoTitle, duration: root.videoDuration });
+            if (root.videoId === "" || root.searchJob) return;
+            const shown = root.streamUrl;
+            root.use({ id: root.videoId, title: root.videoTitle, duration: root.videoDuration });
+            root.before = shown;
         }
     }
 
@@ -274,7 +331,9 @@ Singleton {
             property string videoId: ""
             property bool retried: false
             property string out: ""
+            property string err: ""
             stdout: SplitParser { onRead: line => fetch.out = line.trim() }
+            stderr: SplitParser { onRead: line => fetch.err += line + "\n" }
             onExited: code => {
                 Qt.callLater(fetch.destroy);
                 if (root.fetchJob !== fetch) return;
@@ -285,6 +344,15 @@ Singleton {
                     root.status = "ready";
                 } else if (!retried && root.cookiesFor(false) !== "" && videoId === root.videoId) {
                     root.startFetch(videoId, true);
+                } else if (root.before !== "") {
+                    // The new quality is not to be had: keep the file we have.
+                    root.streamUrl = root.before;
+                    root.before = "";
+                    root.status = "ready";
+                } else if (videoId === root.videoId && root.gone(err)) {
+                    console.warn("Afterglow: clip", videoId, "is not available, trying another");
+                    root.dead[videoId] = true;
+                    root.tryOther();
                 } else {
                     root.status = "none";
                 }
@@ -298,10 +366,17 @@ Singleton {
     function next() {
         if (key === "") return;
         if (candidates.length === 0) { find(true); return; }
-        choice = (choice + 1) % candidates.length;
-        const c = candidates[choice];
+        pickAny = true;
+        let c = null;
+        for (let i = 0; i < candidates.length && !c; i++) {
+            choice = (choice + 1) % candidates.length;
+            if (!dead[candidates[choice].id]) c = candidates[choice];
+        }
+        if (!c) return;
+        cancel();                      // a search still running must not override this
+        delete noClip[key];
         use(c);
-        remember(key, c);
+        remember(key, c, true);
     }
 
     // "No clip for this track", remembered.
@@ -316,9 +391,11 @@ Singleton {
         status = "none";
     }
 
-    function remember(k, c) {
+    // `mine`: picked by the user.
+    function remember(k, c, mine) {
         const picks = Object.assign({}, cache.picks);
         picks[k] = { id: c.id, title: c.title, duration: c.duration };
+        if (mine) picks[k].mine = true;
         cache.picks = picks;
     }
 
@@ -346,31 +423,40 @@ Singleton {
         if (!enabled || !t || k === "" || k === key || ahead?.key === k) return;
         dropAhead();
         const saved = cache.picks[k];
-        if (saved?.none) return;
-        const a = { key: k, stage: "", job: null, track: t };
+        const known = playable(k);
+        if (saved?.none || (!known && noClip[k])) return;
+        const a = { key: k, stage: "", job: null, track: t, list: [], searches: 0 };
         ahead = a;
         // A remembered clip may have been cleared from the disk since: this checks too.
-        if (saved?.id) aheadFetch(a, saved.id, false);
-        else aheadRun(a, "search", searchCommand(a.track.artist, a.track.title), (code, out) => aheadFound(a, code, out));
+        if (known) aheadFetch(a, known.id, false);
+        else aheadSearch(a);
+    }
+    function aheadSearch(a) {
+        a.searches++;
+        aheadRun(a, "search", searchCommand(a.track.artist, a.track.title), (code, out) => aheadFound(a, code, out));
     }
 
     function aheadRun(a, stage, command, done) {
         a.stage = stage;
         if (waitAhead) status = stage === "search" ? "searching" : "loading";
-        a.job = aheadComp.createObject(root, { command, done: (code, out) => { if (root.ahead === a) done(code, out); } });
+        a.job = aheadComp.createObject(root, { command, done: (code, out, err) => { if (root.ahead === a) done(code, out, err); } });
         a.job.running = true;
     }
 
     // Only a search that answered can say "no clip": a failed one (no network,
     // yt-dlp broken) leaves the track to be looked up again when it plays.
     function aheadFound(a, code, out) {
-        let entries = null;
-        if (code === 0) try { entries = JSON.parse(out).entries; } catch (e) {}
+        let entries = null, skipped = false;
+        if (code === 0) try { const d = JSON.parse(out); entries = d.entries; skipped = d.skipped === true; } catch (e) {}
         if (!Array.isArray(entries)) { aheadDone(); return; }
-        const best = rank(entries, a.track.artist, a.track.title, a.track.length)[0];
-        if (good(best)) {
-            remember(a.key, best);
+        a.list = rank(entries, a.track.artist, a.track.title, a.track.length);
+        const best = alive(a.list, false);
+        if (best) {
+            settlePick(a.key, best);
             aheadFetch(a, best.id, false);
+        } else if (skipped || a.searches > 1 || dead[cache.picks[a.key]?.id]) {
+            noClip[a.key] = true;     // there are clips, only none we can have now
+            aheadDone();
         } else {
             const picks = Object.assign({}, cache.picks);
             picks[a.key] = { none: true };
@@ -380,9 +466,17 @@ Singleton {
     }
 
     function aheadFetch(a, id, retry) {
-        aheadRun(a, "fetch", fetchCommand(id, retry), code => {
+        aheadRun(a, "fetch", fetchCommand(id, retry), (code, out, err) => {
             if (code !== 0 && !retry && cookiesFor(false) !== "") { aheadFetch(a, id, true); return; }
             if (code === 0 && retry) noteRescue();
+            if (code !== 0 && gone(err)) {
+                console.warn("Afterglow: next clip", id, "is not available, trying another");
+                dead[id] = true;
+                const c = alive(a.list, false);
+                if (c) { settlePick(a.key, c); aheadFetch(a, c.id, false); return; }
+                if (a.searches < 3) { aheadSearch(a); return; }
+                noClip[a.key] = true;
+            }
             aheadDone();
         });
     }
@@ -401,10 +495,12 @@ Singleton {
             id: ap
             property var done
             property string out: ""
+            property string err: ""
             stdout: StdioCollector { onStreamFinished: ap.out = text }
+            stderr: SplitParser { onRead: line => ap.err += line + "\n" }
             onExited: code => {
                 Qt.callLater(ap.destroy);
-                ap.done(code, ap.out);
+                ap.done(code, ap.out, ap.err);
             }
         }
     }

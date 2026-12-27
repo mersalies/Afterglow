@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Find a track's music video for Afterglow's clip backdrop.
 
-  clip-search.py ARTIST TITLE -- YT-DLP-COMMAND...
+  clip-search.py [--skip=ID,ID] ARTIST TITLE -- YT-DLP-COMMAND...
 
 First asks YouTube Music, which marks the label's own uploads as official music
 videos (MUSIC_VIDEO_TYPE_OMV). When one of those is this song by this artist,
 that is the answer. Otherwise the yt-dlp YouTube search after "--" runs too and
 its results follow the official ones.
 
-Prints {"entries": [{id, title, channel, duration, official}]}, the shape of
-`yt-dlp --flat-playlist -J`. Exit 1 only when nothing could be asked at all, so
+--skip leaves out videos that turned out to be blocked or removed: when the
+official one is among them, the YouTube search runs as well.
+
+Prints {"entries": [{id, title, channel, duration, official}], "skipped": bool}, the
+shape of `yt-dlp --flat-playlist -J`; skipped = a --skip video was among the finds. Exit 1 only when nothing could be asked at all, so
 Afterglow never mistakes a failed search for "this track has no clip".
 """
 
@@ -84,7 +87,7 @@ def official_videos(artist, title):
 
 
 # Covers, remixes, live takes: the same list as `bad` in Clip.qml (labels upload those too).
-BAD = re.compile(r"lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\blive\b|cover|"
+BAD = re.compile(r"lyric|текст|\baudio\b|альбом|album|slowed|sped up|speed up|reverb|remix|\brmx\b|\blive\b|cover|"
                  r"karaoke|караоке|nightcore|\b8d\b|instrumental|минус|reacts?\b|reaction|реакц|смотрит|"
                  r"слушает|разбор|разбира|breakdown|review|обзор|пароди|parody|tiktok|visualizer|snippet")
 
@@ -98,6 +101,9 @@ def matches(e, artist, title):
 
 
 def main():
+    skip = set()
+    if len(sys.argv) > 1 and sys.argv[1].startswith("--skip="):
+        skip = set(sys.argv.pop(1)[len("--skip="):].split(","))
     if len(sys.argv) < 4 or sys.argv[3] != "--":
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
@@ -105,14 +111,17 @@ def main():
 
     asked = False
     official = []
+    skipped = False
     try:
-        official = official_videos(artist, title)
+        found = official_videos(artist, title)
+        official = [e for e in found if e["id"] not in skip]
+        skipped = len(official) < len(found)
         asked = True
     except Exception as e:  # no network, YouTube Music changed: fall back to YouTube
         print("YouTube Music: " + str(e), file=sys.stderr)
 
     if any(matches(e, artist, title) for e in official):
-        print(json.dumps({"entries": official}, ensure_ascii=False))
+        print(json.dumps({"entries": official, "skipped": skipped}, ensure_ascii=False))
         return
 
     # No official match: only an answer from the YouTube search can say "no clip".
@@ -122,14 +131,18 @@ def main():
         try:
             p = subprocess.run(ytdlp, capture_output=True, text=True, timeout=60)
             if p.returncode == 0:
-                entries += json.loads(p.stdout).get("entries") or []
+                found = [e for e in json.loads(p.stdout).get("entries") or [] if e]
+                skipped = skipped or any(e.get("id") in skip for e in found)
+                # An official video comes from both: once, with its mark.
+                have = skip | {e["id"] for e in official}
+                entries += [e for e in found if e.get("id") not in have]
                 asked = True
             else:
                 sys.stderr.write(p.stderr)
         except Exception as e:
             print("yt-dlp: " + str(e), file=sys.stderr)
 
-    print(json.dumps({"entries": entries}, ensure_ascii=False))
+    print(json.dumps({"entries": entries, "skipped": skipped}, ensure_ascii=False))
     sys.exit(0 if asked else 1)
 
 
