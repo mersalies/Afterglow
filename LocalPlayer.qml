@@ -81,14 +81,14 @@ Singleton {
                                 .concat(fb ? ["--fallback=" + fb] : []));
         return ["sh", "-c", Cache.pruneFn +
             'dir="$1"; id="$2"; mkdir -p "$dir"; ' +
-            'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); ' +
+            'f=$(ls "$dir/$id".* 2>/dev/null | grep -vE "\\.(part|ytdl)" | head -1); ' +
             'if [ -z "$f" ]; then ' +
             'if ! err=$(yt-dlp --no-warnings -q --no-playlist ${5:+--cookies-from-browser "$5"} -N 8 --http-chunk-size 512K -f "$4" -o "$dir/$id.%(ext)s" "$3" 2>&1 >/dev/null); then ' +
             'case "$err" in *"DRM protected"*) [ -n "$7" ] || { echo "$err" >&2; exit 1; }; ' +
             'yt-dlp --no-warnings -q --match-filter "duration<900" --max-downloads 1 -N 8 --http-chunk-size 512K -f "$4" -o "$dir/$id.%(ext)s" "$7" >/dev/null 2>&1; ' +
             'rc=$?; [ $rc = 0 ] || [ $rc = 101 ] || { echo "$err" >&2; exit 1; }; echo "via youtube";; ' +
             '*) echo "$err" >&2; exit 1;; esac; fi; ' +
-            'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); ' +
+            'f=$(ls "$dir/$id".* 2>/dev/null | grep -vE "\\.(part|ytdl)" | head -1); ' +
             '[ -n "$f" ] || { echo "$err" >&2; exit 1; }; fi; ' +
             'touch "$f"; ' +
             'prune "$dir" "$6"; ' +

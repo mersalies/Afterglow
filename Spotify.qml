@@ -163,26 +163,22 @@ Singleton {
 
     function api(method, path, body, cb, retried) {
         if (isBlocked(path)) { if (cb) Qt.callLater(() => cb(429, null)); return; }
-        const xhr = new XMLHttpRequest();
-        xhr.onreadystatechange = () => {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return;
-            if (xhr.status === 401 && !retried) {
+        const headers = { "Authorization": "Bearer " + token };
+        if (body) headers["Content-Type"] = "application/json";
+        Net.request({
+            method, headers,
+            url: path.startsWith("http") ? path : "https://api.spotify.com/v1" + path,
+            body: body ? JSON.stringify(body) : null
+        }, (status, text, retryAfter) => {
+            if (status === 401 && !retried) {
                 fetchToken(() => api(method, path, body, cb, true));
                 return;
             }
-            if (xhr.status === 429) block(path, parseInt(xhr.getResponseHeader("Retry-After")));
+            if (status === 429) block(path, parseInt(retryAfter));
             let data = null;
-            try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (e) {}
-            if (cb) cb(xhr.status, data);
-        };
-        xhr.open(method, path.startsWith("http") ? path : "https://api.spotify.com/v1" + path);
-        xhr.setRequestHeader("Authorization", "Bearer " + token);
-        if (body) {
-            xhr.setRequestHeader("Content-Type", "application/json");
-            xhr.send(JSON.stringify(body));
-        } else {
-            xhr.send();
-        }
+            try { data = text ? JSON.parse(text) : null; } catch (e) {}
+            if (cb) cb(status, data);
+        });
     }
 
     function trackFrom(t) {
@@ -191,6 +187,7 @@ Singleton {
         return {
             title: t.name || "",
             artist: t.artists ? t.artists.map(a => a.name).join(", ") : (t.show?.name ?? ""),
+            lead: t.artists?.[0]?.name ?? "",
             album: t.album?.name ?? "",
             art: (images[1] ?? images[0])?.url ?? "",
             uri: t.uri || "",

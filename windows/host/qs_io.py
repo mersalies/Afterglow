@@ -137,6 +137,7 @@ class Process(QObject):
     stdoutChanged = Signal()
     stderrChanged = Signal()
     processIdChanged = Signal()
+    stdinEnabledChanged = Signal()
     started = Signal()
     exited = Signal(int, int, arguments=["exitCode", "exitStatus"])
 
@@ -151,6 +152,7 @@ class Process(QObject):
         self._stderr = None
         self._proc = None
         self._pending = False
+        self._stdin = False
         self._dec_out = None
         self._dec_err = None
 
@@ -216,6 +218,15 @@ class Process(QObject):
 
     processId = Property(int, _get_pid, notify=processIdChanged)
 
+    def _get_stdin(self):
+        return self._stdin
+
+    def _set_stdin(self, v):
+        self._stdin = bool(v)
+        self.stdinEnabledChanged.emit()
+
+    stdinEnabled = Property(bool, _get_stdin, _set_stdin, notify=stdinEnabledChanged)
+
     def _get_running(self):
         return self._running
 
@@ -264,7 +275,8 @@ class Process(QObject):
             p.setWorkingDirectory(self._cwd)
         if WINDOWS:
             hide_console(p)
-        p.setStandardInputFile(QProcess.nullDevice())
+        if not self._stdin:
+            p.setStandardInputFile(QProcess.nullDevice())
         self._dec_out = codecs.getincrementaldecoder("utf-8")("replace")
         self._dec_err = codecs.getincrementaldecoder("utf-8")("replace")
         p.readyReadStandardOutput.connect(lambda p=p: self._read(p, False))

@@ -10,7 +10,8 @@ import Quickshell.Io
 // official music videos; only without one does the YouTube search (yt-dlp) count.
 // Only uploads that look like real clips are picked automatically; the user can
 // step through other candidates, and the choice per track is remembered.
-// With Spotify connected, the next queued track's clip is fetched in advance.
+// The playing track's clip always comes first; once it is settled, the next
+// track's clip is found and downloaded ahead (see UpNext).
 Singleton {
     id: root
 
@@ -30,7 +31,15 @@ Singleton {
 
     // Light mode: no clips (no downloads, no video decoding); the cover shows instead.
     readonly property bool enabled: Config.videoBackground && !Power.light
-    onEnabledChanged: if (enabled && status === "idle") debounce.restart()
+    onEnabledChanged: {
+        if (!enabled) {
+            if (waitAhead) status = "idle";   // its job stops here: look again when clips are back
+            dropAhead();
+        } else if (status === "idle") debounce.restart();
+        else prepare();
+    }
+    // Nothing more to do for the playing track (UpNext waits for this).
+    readonly property bool settled: !enabled || status === "ready" || status === "none"
 
     readonly property string cacheDir: Platform.cacheDir
     readonly property string clipsDir: cacheDir + "/clips"
@@ -49,6 +58,9 @@ Singleton {
         videoDuration = 0;
         streamUrl = "";
         cancel();
+        waitAhead = false;
+        // Prepared ahead (or played before): no need to wait for tidier tags.
+        debounce.interval = cache.picks[key] || ahead?.key === key ? 250 : 1200;
         debounce.restart();
     }
 
@@ -60,6 +72,14 @@ Singleton {
 
     function start() {
         if (!enabled || key === "") return;
+        // Already on its way from the time it was "next": wait for that instead of
+        // downloading the same file twice. Work for any other track steps aside.
+        if (ahead?.key === key) {
+            waitAhead = true;
+            status = ahead.stage === "search" ? "searching" : "loading";
+            return;
+        }
+        dropAhead();
         const saved = cache.picks[key];
         if (saved?.none) { status = "none"; return; }
         if (saved?.id) { use(saved); return; }
@@ -152,6 +172,7 @@ Singleton {
     property bool pickAny: false   // user asked for "another clip": take whatever comes next
     function find(any) {
         pickAny = any;
+        takeOver();
         if (searchJob) return;     // already looking for this track
         status = "searching";
         searchJob = searchComp.createObject(root, {
@@ -202,9 +223,10 @@ Singleton {
                                  format, cookies, String(Cache.limitBytes(Config.clipCacheMB)), "2M"]);
         return ["sh", "-c", Cache.pruneFn +
             'dir="$1"; id="$2"; vid="$6"; mkdir -p "$dir"; ' +
-            'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); ' +
-            'if [ -z "$f" ]; then yt-dlp --no-warnings -q ${4:+--cookies-from-browser "$4"} -N 8 --http-chunk-size 2M -f "$3" -o "$dir/$id.%(ext)s" "https://www.youtube.com/watch?v=$vid" || exit 1; ' +
-            'f=$(ls "$dir/$id".* 2>/dev/null | grep -v "\\.part$" | head -1); fi; ' +
+            'f=$(ls "$dir/$id".* 2>/dev/null | grep -vE "\\.(part|ytdl)" | head -1); ' +
+            // Stopped (another track plays now): yt-dlp must stop too, not download on.
+            'if [ -z "$f" ]; then trap \'kill "$pid" 2>/dev/null; exit 1\' TERM; yt-dlp --no-warnings -q ${4:+--cookies-from-browser "$4"} -N 8 --http-chunk-size 2M -f "$3" -o "$dir/$id.%(ext)s" "https://www.youtube.com/watch?v=$vid" & pid=$!; wait "$pid" || exit 1; ' +
+            'f=$(ls "$dir/$id".* 2>/dev/null | grep -vE "\\.(part|ytdl)" | head -1); fi; ' +
             '[ -n "$f" ] || exit 1; touch "$f"; ' +
             'prune "$dir" "$5"; ' +
             'echo "$f"',
@@ -221,6 +243,7 @@ Singleton {
     }
 
     function use(c) {
+        takeOver();
         videoId = c.id;
         videoTitle = c.title || "";
         videoDuration = c.duration || 0;
@@ -284,6 +307,8 @@ Singleton {
     // "No clip for this track", remembered.
     function hide() {
         if (key === "") return;
+        cancel();
+        takeOver();
         const picks = Object.assign({}, cache.picks);
         picks[key] = { none: true };
         cache.picks = picks;
@@ -297,70 +322,89 @@ Singleton {
         cache.picks = picks;
     }
 
-    // ---- Prefetch the next Spotify track's clip while this one plays
+    // ---- The next track's clip, while this one plays
 
-    readonly property var upNext: Queue.upcoming[0] ?? null
-    // Spotify's queue lists every artist ("Егор Крид, OG Buda, …"), while the app
-    // reports only the first one: key the prefetch the way the track will play.
-    readonly property string upNextArtist: !upNext ? ""
-        : Queue.ownNext ? (upNext.artist || "") : (upNext.artist || "").split(", ")[0]
-    readonly property string upNextKey: upNext ? keyFor(upNextArtist, upNext.title) : ""
-    onUpNextKeyChanged: prefetchDelay.restart()
+    property var ahead: null         // { key, track, stage: "search" | "fetch", job }
+    property bool waitAhead: false   // the playing track is the one being prepared
 
-    Timer {
-        id: prefetchDelay
-        interval: 8000
-        onTriggered: {
-            const k = root.upNextKey;
-            if (!root.enabled || !k || k === root.key || cache.picks[k] || prefetchSearch.running || prefetchFetch.running) return;
-            prefetchSearch.target = Object.assign({}, root.upNext, { artist: root.upNextArtist });
-            prefetchSearch.command = root.searchCommand(root.upNextArtist, root.upNext.title);
-            prefetchSearch.running = true;
-        }
+    readonly property string aheadKey: UpNext.prepare
+    onAheadKeyChanged: prepare()
+
+    function dropAhead() {
+        const a = ahead;
+        ahead = null;
+        waitAhead = false;
+        if (a?.job) a.job.running = false;
+    }
+
+    // The user (or a fresh search) decides about the playing track now: what was
+    // prepared for it must not download beside that, nor overwrite the choice.
+    function takeOver() { if (ahead?.key === key) dropAhead(); }
+
+    function prepare() {
+        const k = aheadKey, t = UpNext.track;
+        if (!enabled || !t || k === "" || k === key || ahead?.key === k) return;
+        dropAhead();
+        const saved = cache.picks[k];
+        if (saved?.none) return;
+        const a = { key: k, stage: "", job: null, track: t };
+        ahead = a;
+        // A remembered clip may have been cleared from the disk since: this checks too.
+        if (saved?.id) aheadFetch(a, saved.id, false);
+        else aheadRun(a, "search", searchCommand(a.track.artist, a.track.title), (code, out) => aheadFound(a, code, out));
+    }
+
+    function aheadRun(a, stage, command, done) {
+        a.stage = stage;
+        if (waitAhead) status = stage === "search" ? "searching" : "loading";
+        a.job = aheadComp.createObject(root, { command, done: (code, out) => { if (root.ahead === a) done(code, out); } });
+        a.job.running = true;
     }
 
     // Only a search that answered can say "no clip": a failed one (no network,
     // yt-dlp broken) leaves the track to be looked up again when it plays.
-    Process {
-        id: prefetchSearch
-        property var target: null
-        property string found: ""
-        stdout: StdioCollector { onStreamFinished: prefetchSearch.found = text }
-        onExited: code => {
-            const t = prefetchSearch.target;
-            const text = prefetchSearch.found;
-            prefetchSearch.found = "";
-            if (!t || code !== 0) return;
-            let entries;
-            try { entries = JSON.parse(text).entries; } catch (e) { return; }
-            if (!Array.isArray(entries)) return;
-            const best = root.rank(entries, t.artist, t.title, t.length || 0)[0];
-            const k = root.keyFor(t.artist, t.title);
-            if (root.good(best)) {
-                root.remember(k, best);
-                prefetchFetch.videoId = best.id;
-                prefetchFetch.retried = false;
-                prefetchFetch.command = root.fetchCommand(best.id, false);
-                prefetchFetch.running = true;
-            } else {
-                const picks = Object.assign({}, cache.picks);
-                picks[k] = { none: true };
-                cache.picks = picks;
-            }
+    function aheadFound(a, code, out) {
+        let entries = null;
+        if (code === 0) try { entries = JSON.parse(out).entries; } catch (e) {}
+        if (!Array.isArray(entries)) { aheadDone(); return; }
+        const best = rank(entries, a.track.artist, a.track.title, a.track.length)[0];
+        if (good(best)) {
+            remember(a.key, best);
+            aheadFetch(a, best.id, false);
+        } else {
+            const picks = Object.assign({}, cache.picks);
+            picks[a.key] = { none: true };
+            cache.picks = picks;
+            aheadDone();
         }
     }
 
-    Process {
-        id: prefetchFetch
-        property string videoId: ""
-        property bool retried: false
-        onExited: code => {
-            if (code === 0) {
-                if (retried) root.noteRescue();
-            } else if (!retried && root.cookiesFor(false) !== "") {
-                retried = true;
-                command = root.fetchCommand(videoId, true);
-                Qt.callLater(() => { prefetchFetch.running = true; });
+    function aheadFetch(a, id, retry) {
+        aheadRun(a, "fetch", fetchCommand(id, retry), code => {
+            if (code !== 0 && !retry && cookiesFor(false) !== "") { aheadFetch(a, id, true); return; }
+            if (code === 0 && retry) noteRescue();
+            aheadDone();
+        });
+    }
+
+    // Its track may be playing by now: carry on from what is known and on disk.
+    function aheadDone() {
+        const waited = waitAhead;
+        ahead = null;
+        waitAhead = false;
+        if (waited) start();
+    }
+
+    Component {
+        id: aheadComp
+        Process {
+            id: ap
+            property var done
+            property string out: ""
+            stdout: StdioCollector { onStreamFinished: ap.out = text }
+            onExited: code => {
+                Qt.callLater(ap.destroy);
+                ap.done(code, ap.out);
             }
         }
     }

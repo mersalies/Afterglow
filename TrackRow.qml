@@ -137,14 +137,12 @@ Item {
             color: Theme.textTertiary
             visible: img.status !== Image.Ready
         }
-        Image {
+        RemoteImage {
             id: img
             anchors.fill: parent
-            source: root.art
+            art: root.art
             sourceSize.width: 96
             sourceSize.height: 96
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
         }
     }
 

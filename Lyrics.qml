@@ -128,35 +128,63 @@ Singleton {
     signal pickRequested
     readonly property string ytmHelper: Quickshell.shellDir + "/lyrics-ytm.py"
 
+    // Nothing more to do for the playing track (UpNext waits for this).
+    readonly property bool settled: key !== "" && loadedKey === key && (status === "ready" || status === "none")
+    property string loadedKey: ""
+
+    function load() {
+        const k = key;
+        loadedKey = k;
+        if (k === "") { apply({ lines: [], synced: false }); status = "idle"; return; }
+        if (cache[k]) { apply(cache[k]); return; }
+        status = "loading";
+        lines = [];
+        lookup(k, { artist: Player.artist, title: Player.title, album: Player.album, len: Player.length });
+    }
+
+    // The next track's words, looked up while this one plays (see UpNext).
+    readonly property string aheadKey: settled ? UpNext.prepare : ""
+    onAheadKeyChanged: {
+        const t = UpNext.track;
+        if (aheadKey === "" || !t || cache[aheadKey]) return;
+        lookup(aheadKey, { artist: t.artist, title: t.title, album: t.album, len: t.length });
+    }
+
+    // Lookups under way: a track that starts to play while its words are already
+    // being looked up waits for that answer.
+    property var inflight: ({})
+
     // Sources in order; each calls back with { synced, plain } (LRC text, plain
     // text, or empty). The first synced result wins; the first plain one is kept
     // in case nothing synced turns up.
     //   1. the user's own .lrc in ~/.local/share/afterglow/lyrics (always wins)
     //   2. LRCLIB   3. NetEase Cloud Music   4. YouTube Music (unofficial)
-    function load() {
-        const k = key;
-        if (k === "") { apply({ lines: [], synced: false }); status = "idle"; return; }
-        if (cache[k]) { apply(cache[k]); return; }
-
-        status = "loading";
-        lines = [];
-        const t = {
-            artist: Player.artist, title: Player.title, album: Player.album, len: Player.length,
-            first: Player.artist.split(/\/|,|&| feat\.?| ft\.?| x /i)[0].trim(),
-            clean: cleanTitle(Player.title)
-        };
+    function lookup(k, info) {
+        if (inflight[k]) return;
+        inflight[k] = true;
+        const t = Object.assign({}, info, {
+            first: info.artist.split(/\/|,|&| feat\.?| ft\.?| x /i)[0].trim(),
+            clean: cleanTitle(info.title)
+        });
         const sources = [fromFolder, fromLrclib, fromNetease, fromYoutubeMusic];
 
+        const done = (synced, plain, picked) => {
+            delete inflight[k];
+            if (cache[k]) return;      // picked by hand meanwhile
+            // Nothing found ahead of time may be a network hiccup: ask again when it plays.
+            if (k !== root.key && !synced && !plain) return;
+            finish(k, synced, plain, picked);
+        };
         let fallback = "";
         const next = i => {
-            if (k !== root.key) return;
-            if (i >= sources.length) { finish(k, "", fallback); return; }
+            // Neither playing nor next any more: stop asking.
+            if (k !== root.key && k !== UpNext.key && k !== UpNext.prepare) { delete inflight[k]; return; }
+            if (i >= sources.length) { done("", fallback); return; }
             sources[i](t, res => {
-                if (k !== root.key) return;
-                if (res?.synced) { finish(k, res.synced, "", res.picked); return; }
+                if (res?.synced) { done(res.synced, "", res.picked); return; }
                 if (res?.plain && !fallback) fallback = res.plain;
                 // A plain file of the user's own beats anything found online.
-                if (i === 0 && fallback) { finish(k, "", fallback, res.picked); return; }
+                if (i === 0 && fallback) { done("", fallback, res.picked); return; }
                 next(i + 1);
             });
         };
@@ -284,7 +312,7 @@ Singleton {
         };
         entry.picked = picked === true;
         cache[k] = entry;
-        apply(entry);
+        if (k === key) apply(entry);
     }
 
     // ---- Picking lyrics by hand: other versions from LRCLIB and NetEase.
@@ -410,24 +438,20 @@ Singleton {
     // A site that does not answer in 12 s counts as "nothing found", so the
     // next source gets its turn instead of "loading" for ever.
     function request(url, cb) {
-        const xhr = new XMLHttpRequest();
         let over = false;
         const guard = guardComp.createObject(root, { hit: () => {
             if (over) return;
             over = true;
-            xhr.abort();
             cb(false, null);
         } });
-        xhr.onreadystatechange = () => {
-            if (xhr.readyState !== XMLHttpRequest.DONE || over) return;
+        Net.request({ url, timeout: 12 }, (status, text) => {
+            if (over) return;
             over = true;
             guard.destroy();
-            if (xhr.status === 200) {
-                try { cb(true, JSON.parse(xhr.responseText)); } catch (e) { cb(false, null); }
-            } else cb(false, null);
-        };
-        xhr.open("GET", url);
-        xhr.send();
+            let data = null, ok = status === 200;
+            if (ok) try { data = JSON.parse(text); } catch (e) { ok = false; }
+            cb(ok, data);
+        });
     }
     Component {
         id: guardComp

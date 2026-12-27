@@ -25,6 +25,7 @@ Singleton {
         return {
             title: t.title || "",
             artist: t.artist || "",
+            lead: t.lead || "",       // first artist alone, as Spotify's app reports it
             album: t.album || "",
             art: t.art || "",
             uri: t.uri || "",

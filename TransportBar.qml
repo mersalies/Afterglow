@@ -187,13 +187,11 @@ Glass {
             height: 36
             radius: 7
             color: Qt.rgba(1, 1, 1, 0.1)
-            Image {
+            RemoteImage {
                 anchors.fill: parent
-                source: Player.localArt || Player.artUrl
+                art: Player.localArt || Player.artUrl
                 sourceSize.width: 72
                 sourceSize.height: 72
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
             }
         }
 

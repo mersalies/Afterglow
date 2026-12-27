@@ -92,7 +92,7 @@ def touch(p):
 def cached(d, ident):
     try:
         for e in os.scandir(d):
-            if e.is_file() and e.name.startswith(ident + ".") and not e.name.endswith(".part") and ".part-" not in e.name:
+            if e.is_file() and e.name.startswith(ident + ".") and ".part" not in e.name and not e.name.endswith(".ytdl"):
                 return e.path
     except OSError:
         pass

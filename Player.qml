@@ -215,11 +215,7 @@ Singleton {
     readonly property string cacheDir: Platform.cacheDir + "/art"
     property string localArt: ""
 
-    function hash(s) {
-        let h = 5381;
-        for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-        return (h >>> 0).toString(16);
-    }
+    function hash(s) { return Art.hash(s); }
 
     // Covers are copied into ~/.cache so history keeps them after the player forgets
     // them (browsers hand out temporary files and delete them on the next track).
@@ -237,25 +233,32 @@ Singleton {
     function cacheArt() {
         const url = artUrl;
         if (url === "") { localArt = ""; return; }
-        const remote = url.startsWith("http");
+        // From the web: through the cover cache, where the next track's already waits.
+        if (Art.remote(url)) {
+            localArt = Art.known(url);
+            Art.want(url);     // also checks that the file is still on disk
+            return;
+        }
         const file = url.startsWith("file://") ? Platform.urlPath(url) : Platform.isAbs(url) ? url : "";
-        if (!remote && !file) { localArt = url; return; }
+        if (!file) { localArt = url; return; }
         // Already ours (a cover from the history or the queue).
         if (Platform.slashes(file).startsWith(cacheDir + "/")) { localArt = Platform.fileUrl(file); return; }
-        localArt = remote ? "" : Platform.fileUrl(file);
+        localArt = Platform.fileUrl(file);
         // A player's file may be reused for another cover: its time stamp goes in the name.
-        const get = remote ? 'curl -sfL --retry 2 --max-time 15 -o "$dst.part" "$3" && mv "$dst.part" "$dst"'
-                           : 'cp "$3" "$dst.part" && mv "$dst.part" "$dst"';
         artComp.createObject(root, {
             url,
             command: Platform.windows
-                ? Platform.sys(["cache-art", cacheDir, cacheDir + "/" + hash(url), remote ? url : file, String(Cache.limitBytes(Config.artCacheMB))])
+                ? Platform.sys(["cache-art", cacheDir, cacheDir + "/" + hash(url), file, String(Cache.limitBytes(Config.artCacheMB))])
                 : ["sh", "-c", Cache.pruneFn +
-                'mkdir -p "$1" || exit 1; dst="$2"; ' + (remote ? '' : 'dst="$2-$(stat -c %Y "$3" 2>/dev/null || echo 0)"; ') +
-                '[ -s "$dst" ] || { ' + get + '; } || exit 1; touch "$dst"; prune "$1" "$4"; echo "$dst"',
-                "sh", cacheDir, cacheDir + "/" + hash(url), remote ? url : file, String(Cache.limitBytes(Config.artCacheMB))],
+                'mkdir -p "$1" || exit 1; dst="$2-$(stat -c %Y "$3" 2>/dev/null || echo 0)"; ' +
+                '[ -s "$dst" ] || { cp "$3" "$dst.part" && mv "$dst.part" "$dst"; } || exit 1; touch "$dst"; prune "$1" "$4"; echo "$dst"',
+                "sh", cacheDir, cacheDir + "/" + hash(url), file, String(Cache.limitBytes(Config.artCacheMB))],
             running: true
         });
+    }
+    Connections {
+        target: Art
+        function onReady(url, file) { if (file !== "" && url === root.artUrl) root.localArt = file; }
     }
     Component {
         id: artComp

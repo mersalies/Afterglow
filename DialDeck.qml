@@ -283,13 +283,11 @@ Item {
                 height: spoke.size
                 radius: 7
                 color: Qt.rgba(1, 1, 1, 0.12)
-                Image {
+                RemoteImage {
                     anchors.fill: parent
-                    source: spoke.modelData.t.art || ""
+                    art: spoke.modelData.t.art || ""
                     sourceSize.width: 96
                     sourceSize.height: 96
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
                 }
             }
             Text {

@@ -86,6 +86,7 @@ Singleton {
         command: Platform.windows ? Platform.sys(["clear", root.dir])
             : ["sh", "-c", 'rm -rf "$1/clips" "$1/audio" "$1/art"; mkdir -p "$1/clips" "$1/audio" "$1/art"', "sh", root.dir]
         onExited: {
+            Art.files = {};
             root.measure();
             Spotify.say("Кэш очищен");
         }
