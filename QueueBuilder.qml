@@ -139,15 +139,6 @@ Item {
         });
     }
 
-    function shuffled(list) {
-        const a = list.slice();
-        for (let i = a.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [a[i], a[j]] = [a[j], a[i]];
-        }
-        return a;
-    }
-
     // A click outside the open sheet folds it back. Nothing is dimmed, and the
     // transport bar below stays live.
     MouseArea {
@@ -645,8 +636,8 @@ Item {
                 }
                 Action {
                     width: playButtons.wide ? (hero.width - 32 - 10) * 0.56 : hero.width - 48
-                    icon: "refresh"; label: "Перемешать"
-                    onClicked: { Queue.playAll(root.shuffled(hero.tracks)); root.hide(); }
+                    icon: "shuffle"; label: "Перемешать"
+                    onClicked: { Queue.playAll(hero.tracks, true); root.hide(); }
                 }
             }
             Row {
@@ -731,8 +722,8 @@ Item {
                     }
                     Action {
                         visible: (albumView.album?.uri ?? "") !== "" && albumView.album?.platform === "spotify"
-                        icon: "refresh"; label: "В Spotify"
-                        onClicked: { Spotify.playContext(albumView.album.uri, true, albumView.album.title); root.hide(); }
+                        icon: "play"; label: "В Spotify"
+                        onClicked: { Spotify.playContext(albumView.album.uri, false, albumView.album.title); root.hide(); }
                     }
                 }
 

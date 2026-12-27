@@ -444,23 +444,61 @@ Singleton {
 
     // Play a whole playlist (or liked songs) in Spotify, optionally shuffled.
     // Works for playlists whose tracks the API will not list.
-    // Shuffled, it starts on a random track (Spotify alone tends to start on the first).
+    // In order it starts on the first track; shuffled, on a random one (Spotify alone
+    // tends to start on the first).
     function playContext(contextUri, shuffle, name) {
         if (!contextUri) return;
         Queue.park();
         setContext(contextUri, name);
+        wishShuffle(shuffle);
         if (!connected) { playViaApp(contextUri); return; }
         const t = ++playTicket;
         const body = { context_uri: contextUri };
         const n = contextSize(contextUri);
-        if (shuffle && n > 1) body.offset = { position: Math.floor(Math.random() * n) };
+        if (!shuffle) body.offset = { position: 0 };
+        else if (n > 1) body.offset = { position: Math.floor(Math.random() * n) };
         pickDevice(id => {
             if (t !== playTicket) return;
             const dev = id ? "&device_id=" + id : "";
             api("PUT", "/me/player/shuffle?state=" + (shuffle ? "true" : "false") + dev, null,
-                () => sendPlay(body, contextUri));
+                () => { if (t === playTicket) sendPlay(body, contextUri); });
         });
     }
+    // Spotify may ignore the shuffle request (no active device yet, a slow start) and
+    // carry on the old way: once it plays, ask what it really does and set it again
+    // until it agrees. The player's own `shuffle` is no proof: it shows what we wrote
+    // before Spotify has answered. null = nothing asked, or done.
+    property var shuffleWish: null
+    function wishShuffle(on) {
+        shuffleWish = on;
+        wishCheck.sets = 0;
+        wishCheck.ticks = 0;
+        wishCheck.restart();
+    }
+    Timer {
+        id: wishCheck
+        property int sets: 0
+        property int ticks: 0
+        interval: 1500
+        onTriggered: {
+            const want = root.shuffleWish, p = Player.playerFor("spotify");
+            if (want === null) return;
+            // Up to a minute for an app that is only starting.
+            if (Queue.active || ++ticks > 40 || sets >= 4) { root.shuffleWish = null; return; }
+            if (root.waiting !== null || !p?.isPlaying) { restart(); return; }
+            const settle = real => {
+                if (root.shuffleWish !== want) return;
+                if (real === want) { root.shuffleWish = null; return; }
+                sets++;
+                if (p?.shuffleSupported) p.shuffle = want;
+                if (root.connected) root.api("PUT", "/me/player/shuffle?state=" + want, null, null);
+                restart();
+            };
+            if (!root.connected) { settle(p.shuffle); return; }
+            root.api("GET", "/me/player", null, (code, d) => settle(code === 200 && d ? d.shuffle_state === true : p?.shuffle));
+        }
+    }
+
     // How many tracks a context holds, when known (0 otherwise).
     function contextSize(uri) {
         if (uri === likedUri) return liked.length;
@@ -620,6 +658,13 @@ Singleton {
     Connections {
         target: Player
         function onTrackUriChanged() { if (root.connected && Player.source === "spotify") refresh.restart(); }
+        // Shuffle turned on or off: what comes next is different now.
+        // Turned the other way while we were still asking: that was the user, in Spotify.
+        function onShuffleChanged() {
+            if (Player.source !== "spotify" || Queue.active) return;
+            if (root.shuffleWish !== null && Player.shuffle !== root.shuffleWish) root.shuffleWish = null;
+            if (root.connected) refresh.restart();
+        }
     }
 
     Timer {

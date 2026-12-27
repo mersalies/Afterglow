@@ -77,7 +77,7 @@ class MprisPlayer(QObject):
         old = self._s
         self._s = s
         if any(old.get(k) != s.get(k) for k in ("title", "artist", "album", "art", "playing", "status", "length",
-                                                 "canToggle", "canNext", "canPrev", "canSeek", "app")):
+                                                 "canToggle", "canNext", "canPrev", "canSeek", "shuffle", "canShuffle", "app")):
             self.changed.emit()
         if old.get("position") != s.get("position") or old.get("updated") != s.get("updated"):
             self.positionChanged.emit()
@@ -172,6 +172,18 @@ class MprisPlayer(QObject):
     @Property(bool, notify=changed)
     def canControl(self):
         return True
+
+    @Property(bool, notify=changed)
+    def shuffleSupported(self):
+        return bool(self._g("canShuffle", False))
+
+    def _get_shuffle(self):
+        return bool(self._g("shuffle", False))
+
+    def _set_shuffle(self, on):
+        self._backend.command(self._key, "shuffle", bool(on))
+
+    shuffle = Property(bool, _get_shuffle, _set_shuffle, notify=changed)
 
     # The media sessions have no per-app volume.
     def _get_vol(self):
@@ -350,6 +362,7 @@ class GsmtcBackend:
                 "status": status, "playing": status == 4,  # 4 = Playing
                 "canToggle": bool(ctl.is_play_pause_toggle_enabled or ctl.is_play_enabled or ctl.is_pause_enabled),
                 "canNext": bool(ctl.is_next_enabled), "canPrev": bool(ctl.is_previous_enabled),
+                "shuffle": bool(info.is_shuffle_active), "canShuffle": bool(ctl.is_shuffle_enabled),
                 "canSeek": bool(ctl.is_playback_position_enabled),
                 "position": seconds(tl.position), "length": seconds(tl.end_time) - seconds(tl.start_time),
                 "updated": stamp(tl.last_updated_time),
@@ -398,6 +411,8 @@ class GsmtcBackend:
                 await s.try_skip_next_async()
             elif what == "previous":
                 await s.try_skip_previous_async()
+            elif what == "shuffle":
+                await s.try_change_shuffle_active_async(arg)
             elif what == "seek":
                 await s.try_change_playback_position_async(int(max(0.0, arg) * 10_000_000))
         except Exception as e:

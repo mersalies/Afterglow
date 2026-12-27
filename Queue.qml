@@ -35,6 +35,46 @@ Singleton {
         };
     }
 
+    // ---- Shuffle. Shuffled tracks remember their place in the list (`ord`), so
+    // turning it off puts what is left back in order. Tracks added by hand later
+    // have no such place and stay where the user put them.
+
+    property bool shuffled: false
+    readonly property bool canShuffle: shuffled || items.filter(x => !x.auto).length > 1
+    function plain(t) {
+        const y = Object.assign({}, t);
+        delete y.ord;
+        return y;
+    }
+
+    function mixed(list) {
+        const a = list.slice();
+        for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+    }
+    function setShuffle(on) {
+        if (on === shuffled) return;
+        // Autoplay picks stay last.
+        const own = items.filter(x => !x.auto), auto = items.filter(x => x.auto);
+        let next;
+        if (on) {
+            next = mixed(own.map((x, i) => Object.assign({}, x, { ord: i })));
+        } else {
+            const back = own.filter(x => x.ord >= 0).sort((a, b) => a.ord - b.ord);
+            next = own.map(x => {
+                if (!(x.ord >= 0)) return x;
+                return plain(back.shift());
+            });
+            if (current) current = plain(current);
+        }
+        shuffled = on && own.length > 0;
+        items = next.concat(auto);
+        prefetchNext();
+    }
+
     // While Spotify plays a playlist by itself (the queue set aside), a Spotify track
     // goes to Spotify's own "next up", so it plays right after the current one.
     readonly property bool spotifyLeads: !active && Spotify.connected && Player.source === "spotify" && Player.hasPlayer
@@ -77,10 +117,16 @@ Singleton {
         Spotify.say("В очереди: " + list.length + " треков");
         prefetchNext();
     }
-    function playAll(list) {
+    // From the first track to the last, or shuffled.
+    function playAll(list, shuffle) {
         if (!list?.length) return;
-        items = list.slice(1).map(norm).concat(items.filter(x => !x.auto));
-        start(norm(list[0]));
+        let next = list.map((t, i) => Object.assign(norm(t), shuffle ? { ord: i } : {}));
+        if (shuffle) next = mixed(next);
+        shuffled = shuffle === true && next.length > 1;
+        // What the user had queued before stays after it, without a second copy of this list.
+        const mine = new Set(next.map(x => x.uri));
+        items = next.slice(1).concat(items.filter(x => !x.auto && !mine.has(x.uri)).map(norm));
+        start(next[0]);
     }
 
     function remove(i) {
@@ -155,7 +201,7 @@ Singleton {
             : History.tracks.find(h => h.uri && !(h.title === Player.title && h.artist === Player.artist));
         if (!prev) { Player.setPosition(0); return; }
         past = past.slice(0, -1);
-        if (current) items = [current].concat(items);
+        if (current) items = [shuffled ? current : plain(current)].concat(items);
         start(norm(prev), true);
     }
 
@@ -308,13 +354,20 @@ Singleton {
 
     readonly property string dir: Platform.dataDir
     property bool loaded: false
-    onItemsChanged: if (loaded) save.restart()
+    onItemsChanged: {
+        if (shuffled && !items.some(x => x.ord >= 0)) shuffled = false;   // the shuffled list is over
+        if (loaded) save.restart();
+    }
 
     FileView {
         id: file
         path: root.dir + "/queue.json"
         onLoaded: {
-            try { root.items = JSON.parse(text()).items || []; } catch (e) {}
+            try {
+                const d = JSON.parse(text()), list = d.items || [];
+                root.shuffled = d.shuffled === true && list.some(x => x.ord >= 0);
+                root.items = list;
+            } catch (e) {}
             root.loaded = true;
         }
         onLoadFailed: root.loaded = true
@@ -329,6 +382,6 @@ Singleton {
     Timer {
         id: save
         interval: 400
-        onTriggered: file.setText(JSON.stringify({ items: root.items }, null, 1))
+        onTriggered: file.setText(JSON.stringify({ shuffled: root.shuffled, items: root.items }, null, 1))
     }
 }

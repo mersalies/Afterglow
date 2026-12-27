@@ -42,6 +42,48 @@ Item {
         }
     }
 
+    // Shuffled or in order, at a glance; a click switches.
+    component ShuffleChip: Rectangle {
+        id: chip
+        property bool wordy: true
+        // Of the list below it: Spotify's own, or our queue (also while it waits).
+        readonly property bool on: root.followSpotify ? Player.shuffle : Queue.shuffled
+        visible: root.followSpotify ? Player.canShuffle : Queue.canShuffle
+        width: chipRow.implicitWidth + 16
+        height: 24
+        radius: 12
+        color: chip.on ? Qt.rgba(Player.accent.r, Player.accent.g, Player.accent.b, chipArea.containsMouse ? 0.5 : 0.36)
+                              : chipArea.containsMouse ? Theme.pressed : Theme.hover
+        Behavior on color { ColorAnimation { duration: Theme.quick } }
+        Row {
+            id: chipRow
+            anchors.centerIn: parent
+            spacing: 5
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                kind: chip.on ? "shuffle" : "down"
+                size: 14
+                color: chip.on ? "white" : Theme.textSecondary
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: chip.wordy
+                text: chip.on ? "Вперемешку" : "По порядку"
+                font.family: Theme.font
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                color: chip.on ? "white" : Theme.textSecondary
+            }
+        }
+        MouseArea {
+            id: chipArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: if (root.followSpotify) Player.toggleShuffle(); else Queue.setShuffle(!Queue.shuffled)
+        }
+    }
+
     component Wide: Rectangle {
         id: wide
         property string icon
@@ -80,6 +122,19 @@ Item {
         spacing: 2
         boundsBehavior: Flickable.StopAtBounds
         model: root.followSpotify ? Spotify.queue : Queue.items
+
+        // A new list, or a header that grew, leaves the view on the first row with
+        // the header above it, out of sight. Unless the user scrolled down, go back
+        // to the very top: what plays, where from, and in which order.
+        property bool atTop: true
+        onMovementEnded: atTop = atYBeginning
+        function keepTop() { if (atTop) positionViewAtBeginning(); }
+        onModelChanged: Qt.callLater(keepTop)
+        onVisibleChanged: Qt.callLater(keepTop)
+        Connections {
+            target: list.headerItem
+            function onHeightChanged() { Qt.callLater(list.keepTop); }
+        }
 
         add: Transition { NumberAnimation { properties: "opacity"; from: 0; to: 1; duration: 250 } }
         displaced: Transition { NumberAnimation { properties: "y"; duration: 250; easing.type: Easing.OutCubic } }
@@ -134,13 +189,21 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.followSpotify ? "Дальше в Spotify" : "Далее · " + Queue.items.length
                 }
-                Link {
-                    visible: !root.followSpotify
+                Row {
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Очистить"
-                    onActivated: Queue.clear()
+                    spacing: 10
+                    ShuffleChip {
+                        anchors.verticalCenter: parent.verticalCenter
+                        wordy: root.followSpotify || root.width > 270
+                    }
+                    Link {
+                        visible: !root.followSpotify
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Очистить"
+                        onActivated: Queue.clear()
+                    }
                 }
             }
         }

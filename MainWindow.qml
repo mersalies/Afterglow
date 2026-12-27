@@ -52,6 +52,7 @@ FloatingWindow {
             else if (e.key === Qt.Key_BracketRight) Lyrics.nudge(0.25);
             else if (e.key === Qt.Key_BracketLeft) Lyrics.nudge(-0.25);
             else if (e.key === Qt.Key_T && Player.title !== "") lyricsPicker.show();
+            else if (e.key === Qt.Key_R) Player.toggleShuffle();
             else if (e.key === Qt.Key_D) Desk.toggle();
             else return;
             e.accepted = true;
@@ -685,7 +686,7 @@ FloatingWindow {
                 // The same bar in every view; on the stage it stands where the
                 // stage's row of controls would be, under the progress line.
                 readonly property real stageY: Math.min(stageDeck.item?.rowY ?? full.height - 70, full.height - height - full.m)
-                width: full.floatSide ? Math.max(560, Math.min(800, full.width * 0.42)) : full.width - full.m * 2
+                width: full.floatSide ? Math.min(full.width - full.m * 2, Math.max(660, Math.min(800, full.width * 0.42))) : full.width - full.m * 2
                 // Where it stands before being dragged; the other blocks size and
                 // place themselves by this, so dragging the bar moves only the bar.
                 readonly property real baseX: full.floatSide ? (full.width - width) / 2 : full.m

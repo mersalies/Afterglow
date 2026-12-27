@@ -99,6 +99,20 @@ Singleton {
         else if (active?.canSeek) active.position = Math.max(0, sec);
     }
 
+    // ---- Shuffle: of our queue while it plays, otherwise the player's own (as it
+    // reports it, so a change made in the Spotify app shows here too).
+
+    readonly property bool queueLeads: Queue.active || active === null
+    readonly property bool canShuffle: queueLeads ? Queue.canShuffle : (active?.shuffleSupported ?? false)
+    readonly property bool shuffle: queueLeads ? Queue.shuffled : canShuffle && (active?.shuffle ?? false)
+    function toggleShuffle() {
+        if (!canShuffle) return;
+        if (queueLeads) { Queue.setShuffle(!Queue.shuffled); return; }
+        const on = !active.shuffle;
+        active.shuffle = on;
+        if (source === "spotify") Spotify.wishShuffle(on);   // make sure it took
+    }
+
     // spotify:track:ID for Spotify, otherwise the page URL the player reports
     readonly property string trackUri: {
         if (local) return item?.uri ?? "";

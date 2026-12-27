@@ -16,7 +16,11 @@ Glass {
     signal settingsClicked
     readonly property alias styleButton: styleBtn
     readonly property alias sourceButton: sourceBtn
-    readonly property bool roomy: !compact && width > 900
+    readonly property bool roomy: !compact && width > 980
+    // Narrow: the least used buttons go, so nothing runs into anything.
+    readonly property bool tight: width < (compact ? 640 : 820)
+    // What is left between the transport and the buttons on the right.
+    readonly property real middle: tail.x - controls.x - controls.width
 
     radius: height / 2
     height: compact ? 52 : 64
@@ -123,12 +127,13 @@ Glass {
         anchors.leftMargin: root.compact ? 8 : 14
         anchors.verticalCenter: parent.verticalCenter
         size: root.compact ? 30 : 36
+        withShuffle: true
     }
 
     // Full: progress with times
     Item {
         id: progress
-        visible: !root.compact
+        visible: !root.compact && root.middle > 190
         anchors.left: controls.right
         anchors.leftMargin: 18
         anchors.right: tail.left
@@ -173,7 +178,7 @@ Glass {
     // Compact: mini now-playing with a hairline progress you can click to seek
     Item {
         id: mini
-        visible: root.compact
+        visible: root.compact && root.middle > 57
         anchors.left: controls.right
         anchors.leftMargin: 12
         anchors.right: tail.left
@@ -196,6 +201,7 @@ Glass {
         }
 
         Column {
+            visible: mini.width > 80
             anchors.left: miniArt.right
             anchors.leftMargin: 10
             anchors.right: parent.right
@@ -282,6 +288,7 @@ Glass {
             onClicked: Desk.toggle()
         }
         IconButton {
+            visible: !root.tight
             icon: "fx"
             size: root.compact ? 34 : 38
             toggled: LocalPlayer.fx !== "none"
@@ -304,6 +311,7 @@ Glass {
         // Arrange the blocks: only the two floating views have them.
         IconButton {
             readonly property bool can: Config.view !== "covers"
+            visible: !root.tight
             icon: "move"
             size: root.compact ? 34 : 38
             opacity: can ? 1 : 0.35
