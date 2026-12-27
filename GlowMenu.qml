@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 
 // Edge light settings, inside the window above the transport bar. Every change
 // applies at once and is saved to config.json.
@@ -56,6 +57,7 @@ Glass {
                     onClicked: {
                         Config.glowStrength = 1; Config.glowLine = 2.4; Config.glowWidth = 110;
                         Config.glowReact = 1; Config.glowSpeed = 1; Config.glowSparks = 1; Config.glowSparkSize = 1;
+                        Config.glowSides = "all";
                     }
                 }
             }
@@ -65,6 +67,49 @@ Glass {
         SettingSwitch { label: "Только на мониторе с окном"; checked: Config.glowFollowsWindow; onToggled: c => Config.glowFollowsWindow = c }
         SettingSwitch { label: "Поверх полноэкранных окон"; checked: Config.glowAboveFullscreen; onToggled: c => Config.glowAboveFullscreen = c }
         SettingSwitch { label: "Гореть на паузе"; checked: Config.glowWhenPaused; onToggled: c => Config.glowWhenPaused = c }
+
+        Item { width: 1; height: 4 }
+
+        Text {
+            text: "Где светится"
+            font.family: Theme.font
+            font.pixelSize: 12
+            color: Theme.textTertiary
+        }
+        Segments {
+            width: parent.width
+            height: 30
+            options: [["all", "Вокруг"], ["bottom", "Снизу"], ["top", "Сверху"], ["corners", "Углы"]]
+            value: Config.glowSides
+            onPicked: v => Config.glowSides = v
+        }
+
+        // With more than one monitor: light on each one, or not.
+        Column {
+            width: parent.width
+            spacing: 6
+            visible: Quickshell.screens.length > 1
+            Item { width: 1; height: 2 }
+            Text {
+                text: "Мониторы"
+                font.family: Theme.font
+                font.pixelSize: 12
+                color: Theme.textTertiary
+            }
+            Repeater {
+                model: Quickshell.screens
+                SettingSwitch {
+                    required property var modelData
+                    width: parent.width
+                    label: modelData.name + " · " + modelData.width + "×" + modelData.height
+                    checked: !(Config.glowOffScreens ?? []).includes(modelData.name)
+                    onToggled: c => {
+                        const off = (Config.glowOffScreens ?? []).filter(n => n !== modelData.name);
+                        Config.glowOffScreens = c ? off : off.concat([modelData.name]);
+                    }
+                }
+            }
+        }
 
         Item { width: 1; height: 4 }
 

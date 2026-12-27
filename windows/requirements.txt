@@ -1,0 +1,18 @@
+# Afterglow on Windows: pip install -r windows/requirements.txt
+PySide6>=6.8
+
+# Players of Windows (Spotify, browsers, Yandex Music, ...) through the system media sessions
+winrt-runtime; sys_platform == "win32"
+winrt-Windows.Foundation; sys_platform == "win32"
+winrt-Windows.Media.Control; sys_platform == "win32"
+winrt-Windows.Storage.Streams; sys_platform == "win32"
+
+# Spectrum and bass detection (what the speakers play, loopback)
+numpy
+soundcard; sys_platform == "win32"
+
+# Music videos, the built-in player, search (also used as yt-dlp.exe on PATH)
+yt-dlp
+
+# Packaging into Afterglow.exe (windows/build.py)
+pyinstaller; sys_platform == "win32"

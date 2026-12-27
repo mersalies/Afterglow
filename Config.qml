@@ -8,13 +8,15 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/afterglow"
+    readonly property string dir: Platform.configDir
 
     property alias glowEnabled: adapter.glowEnabled
     property alias glowStrength: adapter.glowStrength
     property alias glowWidth: adapter.glowWidth
     property alias glowWhenPaused: adapter.glowWhenPaused
     property alias glowAboveFullscreen: adapter.glowAboveFullscreen
+    property alias glowSides: adapter.glowSides
+    property alias glowOffScreens: adapter.glowOffScreens
     property alias glowLine: adapter.glowLine
     property alias glowSpeed: adapter.glowSpeed
     property alias glowReact: adapter.glowReact
@@ -44,6 +46,9 @@ Singleton {
     property alias defaultPlayer: adapter.defaultPlayer
     property alias clipQuality: adapter.clipQuality
     property alias soundcloudUser: adapter.soundcloudUser
+    property alias musicFolders: adapter.musicFolders
+    property alias lightMode: adapter.lightMode
+    property alias soundFx: adapter.soundFx
     property alias searchPlatform: adapter.searchPlatform
     property alias cardsScale: adapter.cardsScale
     property alias volume: adapter.volume
@@ -86,6 +91,10 @@ Singleton {
     property alias clockOutlineColor: adapter.clockOutlineColor
     property alias clockOutlineColor2: adapter.clockOutlineColor2
     property alias clockOutlineGradient: adapter.clockOutlineGradient
+    property alias clockEnabled: adapter.clockEnabled
+    property alias clockShowStage: adapter.clockShowStage
+    property alias clockStageX: adapter.clockStageX
+    property alias clockStageY: adapter.clockStageY
     property alias clockShowLyrics: adapter.clockShowLyrics
     property alias clockShowCovers: adapter.clockShowCovers
     property alias clockShowClip: adapter.clockShowClip
@@ -107,8 +116,8 @@ Singleton {
     function resetClock() {
         clockScale = 1; clockLayer = "back"; clockFill = "auto"; clockColor = "#ffffff"; clockColor2 = "accent";
         clockAngle = 90; clockOutline = 0; clockOutlineColor = "#000000"; clockOutlineColor2 = "accent";
-        clockOutlineGradient = false; clockShowLyrics = true; clockShowCovers = true; clockShowClip = true;
-        for (const s of ["Lyrics", "Covers", "Clip"]) { root["clock" + s + "X"] = -1; root["clock" + s + "Y"] = -1; }
+        clockOutlineGradient = false; clockEnabled = true; clockShowLyrics = true; clockShowStage = true; clockShowCovers = false; clockShowClip = true;
+        for (const s of ["Lyrics", "Stage", "Covers", "Clip"]) { root["clock" + s + "X"] = -1; root["clock" + s + "Y"] = -1; }
     }
 
     // yt-dlp arguments that let YouTube see a signed-in browser (see youtubeCookies).
@@ -129,6 +138,7 @@ Singleton {
         // (rapid slider changes would otherwise bounce back to older values).
         onFileChanged: if (Date.now() - root.lastSave > 1500) reload()
         onAdapterUpdated: save.restart()
+        onLoaded: if (!adapter.clockCoversOff) { adapter.clockShowCovers = false; adapter.clockCoversOff = true; }
         onLoadFailed: error => {
             if (error === FileViewError.FileNotFound) {
                 mkdir.running = true;
@@ -142,6 +152,8 @@ Singleton {
             property int glowWidth: 110
             property bool glowWhenPaused: false
             property bool glowAboveFullscreen: false
+            property string glowSides: "all"   // "all", "bottom", "top", "corners"
+            property var glowOffScreens: []    // monitor names with no light
             // Edge light fine-tuning (also in the glow menu in the app):
             property real glowLine: 2.4        // line thickness, px
             property real glowSpeed: 1.0       // how fast colours and streaks travel
@@ -192,6 +204,12 @@ Singleton {
             property int clipQuality: 480
             // Public SoundCloud profile (soundcloud.com/<name>) whose likes join the library.
             property string soundcloudUser: ""
+            // Folders with the user's own music, separated by ";" ("" = the system's Music folder).
+            property string musicFolders: ""
+            // Light mode (Power.qml): "auto" on battery / power saver, "on", "off".
+            property string lightMode: "auto"
+            // Sound effect for tracks Afterglow plays itself (LocalPlayer.effects): "none", "nightcore"...
+            property string soundFx: "none"
             // Where the search looks: spotify, youtube-music, soundcloud, youtube.
             property string searchPlatform: "youtube-music"
             // Size of the cover cards in the centre of the lyrics view (multiplier).
@@ -224,8 +242,15 @@ Singleton {
             property bool clockOutlineGradient: false
             // Per scene (lyrics view, covers view, a music video playing): shown or
             // not, and where it was dragged as a share of the free room (-1 = its place).
+            // All of it: off hides the clock in every scene.
+            property bool clockEnabled: true
             property bool clockShowLyrics: true
-            property bool clockShowCovers: true
+            property bool clockShowStage: true
+            property bool clockShowCovers: false
+            // Set once the covers view lost its clock by default (older configs had it on).
+            property bool clockCoversOff: false
+            property real clockStageX: -1
+            property real clockStageY: -1
             property bool clockShowClip: true
             property real clockLyricsX: -1
             property real clockLyricsY: -1
@@ -254,7 +279,7 @@ Singleton {
 
     Process {
         id: mkdir
-        command: ["mkdir", "-p", root.dir]
+        command: Platform.mkdirCmd(root.dir)
         onExited: file.writeAdapter()
     }
 }

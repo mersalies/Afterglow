@@ -7,6 +7,8 @@ import Quickshell.Io
 //   YouTube Music  the browser's sign-in (cookies, see youtubeCookies) gives
 //                  your liked songs, and lets yt-dlp past "confirm you're not a bot"
 //   SoundCloud     a public profile name gives its liked tracks and playlists
+//   My files       music files in the user's folders (local-library.py), played
+//                  by Afterglow itself
 // Liked tracks join the library in the queue builder and the random autoplay.
 // Yandex Music, VK Music and Apple Music have no open API: they play in their
 // app or a browser tab, which Afterglow follows over MPRIS.
@@ -18,10 +20,15 @@ Singleton {
     property var ytmLiked: []
     property string scStatus: "off"
     property var scLikes: []
+    // "off" | "checking" | "ok" | "error"; tracks as local-library.py lists them
+    property string localStatus: "off"
+    property var localTracks: []
+    property var localFolders: []
 
     function refresh() {
         loadYtm();
         loadSc();
+        loadLocal();
     }
 
     // First look a little after start, so it does not compete with the window.
@@ -29,10 +36,12 @@ Singleton {
 
     Timer { id: ytmLater; interval: 900; onTriggered: root.loadYtm() }
     Timer { id: scLater; interval: 1200; onTriggered: root.loadSc() }
+    Timer { id: localLater; interval: 800; onTriggered: root.loadLocal() }
     Connections {
         target: Config
         function onYoutubeCookiesChanged() { ytmLater.restart(); }
         function onSoundcloudUserChanged() { scLater.restart(); }
+        function onMusicFoldersChanged() { localLater.restart(); }
     }
 
     function parse(text) {
@@ -72,6 +81,33 @@ Singleton {
         onExited: code => { if (code !== 0) root.ytmStatus = "error"; }
     }
 
+    // ---- My files: the music folders, scanned for tags and covers
+
+    function loadLocal() {
+        if (localJob.running) { localAgain = true; return; }
+        localStatus = "checking";
+        const folders = Config.musicFolders.split(";").map(f => f.trim()).filter(f => f);
+        localJob.command = Platform.py(Quickshell.shellDir + "/local-library.py", [Platform.cacheDir + "/local"].concat(folders), true);
+        localJob.running = true;
+    }
+    property bool localAgain: false
+    Process {
+        id: localJob
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const d = root.parse(text);
+                if (!d) return;
+                root.localTracks = d.tracks ?? [];
+                root.localFolders = d.folders ?? [];
+                root.localStatus = d.probe === false ? "error" : "ok";
+            }
+        }
+        onExited: code => {
+            if (code !== 0) root.localStatus = "error";
+            if (root.localAgain) { root.localAgain = false; root.loadLocal(); }
+        }
+    }
+
     // ---- SoundCloud: likes and playlists of a public profile (catalog.py: its own
     // sets and the sets it liked, then the same again with covers)
 
@@ -85,7 +121,7 @@ Singleton {
         scJob = null;
         if (!scName) { scStatus = "off"; scLikes = []; scSets = []; return; }
         scStatus = "checking";
-        scJob = libComp.createObject(root, { command: ["python3", "-I", Quickshell.shellDir + "/catalog.py", "library", "soundcloud", scName] });
+        scJob = libComp.createObject(root, { command: Platform.py(Quickshell.shellDir + "/catalog.py", ["library", "soundcloud", scName], true) });
         scJob.running = true;
     }
     Component {
@@ -115,7 +151,7 @@ Singleton {
     // answer as it comes ({ more: true } while tracks are still looked up), or
     // null when there was none.
     function scSet(url, cb) {
-        const p = setComp.createObject(root, { cb, command: ["python3", "-I", Quickshell.shellDir + "/catalog.py", "album", "soundcloud", url] });
+        const p = setComp.createObject(root, { cb, command: Platform.py(Quickshell.shellDir + "/catalog.py", ["album", "soundcloud", url], true) });
         p.running = true;
     }
     Component {

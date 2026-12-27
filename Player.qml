@@ -17,6 +17,11 @@ Singleton {
             const own = ps.filter(p => sourceKey(p) === Config.source);
             if (own.length) return own.find(p => p.isPlaying) ?? own[0];
         }
+        // Two players at once: the one the user picked in "which one?" while it plays.
+        if (followKey !== "") {
+            const picked = ps.find(p => p.isPlaying && sourceKey(p) === followKey);
+            if (picked) return picked;
+        }
         const playing = ps.find(p => p.isPlaying);
         if (playing) return playing;
         // Nothing plays: the default player from the settings, when it is open.
@@ -27,6 +32,36 @@ Singleton {
         if (last && ps.includes(last)) return last;
         return ps[0] ?? null;
     }
+    // ---- Two players at once ("Играют два плеера"): which one to follow and hear.
+
+    // The source the user picked while more than one played ("" = none).
+    property string followKey: ""
+    // Kinds of player playing right now, e.g. ["spotify", "youtube"].
+    readonly property var playingKeys: {
+        const out = [];
+        for (const p of Mpris.players.values)
+            if (p.isPlaying) { const k = sourceKey(p); if (!out.includes(k)) out.push(k); }
+        return out;
+    }
+    // The set the user already answered for with "keep both": not asked again.
+    property string settled: ""
+    // Ask while two kinds play, in "auto", and Afterglow's own player is not the one sounding.
+    readonly property var conflict: Config.source === "auto" && !local && playingKeys.length > 1
+        && settled !== playingKeys.slice().sort().join("|") ? playingKeys : []
+    onPlayingKeysChanged: if (playingKeys.length <= 1) settled = ""
+
+    // Hear only `key`: the others are paused.
+    function hearOnly(key) {
+        followKey = key;
+        for (const p of Mpris.players.values)
+            if (p.isPlaying && sourceKey(p) !== key && p.canPause) p.pause();
+    }
+    // Keep both playing; show `key`.
+    function followBoth(key) {
+        followKey = key;
+        settled = playingKeys.slice().sort().join("|");
+    }
+
     // Deferred so writing `last` does not re-enter the `active` binding.
     onActiveChanged: if (active) Qt.callLater(() => { if (active) last = active; })
 
@@ -64,6 +99,20 @@ Singleton {
         else if (active?.canSeek) active.position = Math.max(0, sec);
     }
 
+    // ---- Shuffle: of our queue while it plays, otherwise the player's own (as it
+    // reports it, so a change made in the Spotify app shows here too).
+
+    readonly property bool queueLeads: Queue.active || active === null
+    readonly property bool canShuffle: queueLeads ? Queue.canShuffle : (active?.shuffleSupported ?? false)
+    readonly property bool shuffle: queueLeads ? Queue.shuffled : canShuffle && (active?.shuffle ?? false)
+    function toggleShuffle() {
+        if (!canShuffle) return;
+        if (queueLeads) { Queue.setShuffle(!Queue.shuffled); return; }
+        const on = !active.shuffle;
+        active.shuffle = on;
+        if (source === "spotify") Spotify.wishShuffle(on);   // make sure it took
+    }
+
     // spotify:track:ID for Spotify, otherwise the page URL the player reports
     readonly property string trackUri: {
         if (local) return item?.uri ?? "";
@@ -99,12 +148,12 @@ Singleton {
     readonly property var sourceNames: ({
         "spotify": "Spotify", "spotify-web": "Spotify Web", "yandex": "Яндекс Музыка",
         "youtube-music": "YouTube Music", "youtube": "YouTube", "vk": "VK Музыка", "soundcloud": "SoundCloud",
-        "apple": "Apple Music"
+        "apple": "Apple Music", "local": "Мои файлы"
     })
     readonly property var sourceColors: ({
         "spotify": "#1ed760", "spotify-web": "#1ed760", "yandex": "#ffcc00",
         "youtube-music": "#ff2d55", "youtube": "#ff2d55", "vk": "#2787f5", "soundcloud": "#ff6a1f",
-        "apple": "#fa2d48"
+        "apple": "#fa2d48", "local": "#9b8cff"
     })
     function sourceName(key, p) { return sourceNames[key] ?? p?.identity ?? key; }
     function sourceColor(key) { return sourceColors[key] ?? "#c8c8d0"; }
@@ -177,14 +226,10 @@ Singleton {
 
     // ---- Cover art: remote covers are cached locally so the quantizer can read them.
 
-    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/afterglow/art"
+    readonly property string cacheDir: Platform.cacheDir + "/art"
     property string localArt: ""
 
-    function hash(s) {
-        let h = 5381;
-        for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-        return (h >>> 0).toString(16);
-    }
+    function hash(s) { return Art.hash(s); }
 
     // Covers are copied into ~/.cache so history keeps them after the player forgets
     // them (browsers hand out temporary files and delete them on the next track).
@@ -202,23 +247,32 @@ Singleton {
     function cacheArt() {
         const url = artUrl;
         if (url === "") { localArt = ""; return; }
-        const remote = url.startsWith("http");
-        const file = url.startsWith("file://") ? decodeURIComponent(url.slice(7)) : url.startsWith("/") ? url : "";
-        if (!remote && !file) { localArt = url; return; }
+        // From the web: through the cover cache, where the next track's already waits.
+        if (Art.remote(url)) {
+            localArt = Art.known(url);
+            Art.want(url);     // also checks that the file is still on disk
+            return;
+        }
+        const file = url.startsWith("file://") ? Platform.urlPath(url) : Platform.isAbs(url) ? url : "";
+        if (!file) { localArt = url; return; }
         // Already ours (a cover from the history or the queue).
-        if (file.startsWith(cacheDir + "/")) { localArt = "file://" + file; return; }
-        localArt = remote ? "" : "file://" + file;
+        if (Platform.slashes(file).startsWith(cacheDir + "/")) { localArt = Platform.fileUrl(file); return; }
+        localArt = Platform.fileUrl(file);
         // A player's file may be reused for another cover: its time stamp goes in the name.
-        const get = remote ? 'curl -sfL --retry 2 --max-time 15 -o "$dst.part" "$3" && mv "$dst.part" "$dst"'
-                           : 'cp "$3" "$dst.part" && mv "$dst.part" "$dst"';
         artComp.createObject(root, {
             url,
-            command: ["sh", "-c", Cache.pruneFn +
-                'mkdir -p "$1" || exit 1; dst="$2"; ' + (remote ? '' : 'dst="$2-$(stat -c %Y "$3" 2>/dev/null || echo 0)"; ') +
-                '[ -s "$dst" ] || { ' + get + '; } || exit 1; touch "$dst"; prune "$1" "$4"; echo "$dst"',
-                "sh", cacheDir, cacheDir + "/" + hash(url), remote ? url : file, String(Cache.limitBytes(Config.artCacheMB))],
+            command: Platform.windows
+                ? Platform.sys(["cache-art", cacheDir, cacheDir + "/" + hash(url), file, String(Cache.limitBytes(Config.artCacheMB))])
+                : ["sh", "-c", Cache.pruneFn +
+                'mkdir -p "$1" || exit 1; dst="$2-$(stat -c %Y "$3" 2>/dev/null || echo 0)"; ' +
+                '[ -s "$dst" ] || { cp "$3" "$dst.part" && mv "$dst.part" "$dst"; } || exit 1; touch "$dst"; prune "$1" "$4"; echo "$dst"',
+                "sh", cacheDir, cacheDir + "/" + hash(url), file, String(Cache.limitBytes(Config.artCacheMB))],
             running: true
         });
+    }
+    Connections {
+        target: Art
+        function onReady(url, file) { if (file !== "" && url === root.artUrl) root.localArt = file; }
     }
     Component {
         id: artComp
@@ -228,7 +282,7 @@ Singleton {
             property string out: ""
             stdout: SplitParser { onRead: line => ap.out = line.trim() }
             onExited: code => {
-                if (code === 0 && ap.out.startsWith("/") && ap.url === root.artUrl) root.localArt = "file://" + ap.out;
+                if (code === 0 && Platform.isAbs(ap.out) && ap.url === root.artUrl) root.localArt = Platform.fileUrl(ap.out);
                 Qt.callLater(ap.destroy);
             }
         }

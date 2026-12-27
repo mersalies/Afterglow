@@ -17,7 +17,7 @@ Glass {
     property string clockPart: "where"
     property real maxHeight: 600
     property string tab: "view"
-    // The clock scene on screen now ("Lyrics", "Covers", "Clip"), for the Часы tab.
+    // The clock scene on screen now ("Lyrics", "Stage", "Covers", "Clip"), for the Часы tab.
     property string scene: "Lyrics"
     onOpenChanged: if (open) { Cache.measure(); }
 
@@ -425,19 +425,33 @@ Glass {
                     visible: root.clockPart === "where"
                     Note {
                         text: "У каждой сцены свои часы. Перетащи их мышью куда нужно, двойной щелчок вернёт на место. Сейчас: <b>"
-                            + ({ Lyrics: "текст", Covers: "обложки", Clip: "клип" })[root.scene] + "</b>."
+                            + ({ Lyrics: "сцена", Stage: "витрина", Covers: "обложки", Clip: "клип" })[root.scene] + "</b>."
                     }
                     SettingSwitch {
-                        label: "В режиме текста"
+                        label: "Показывать часы"
+                        checked: Config.clockEnabled
+                        onToggled: c => Config.clockEnabled = c
+                    }
+                    SettingSwitch {
+                        visible: Config.clockEnabled
+                        label: "В «Сцене»"
                         checked: Config.clockShowLyrics
                         onToggled: c => Config.clockShowLyrics = c
                     }
                     SettingSwitch {
-                        label: "В режиме обложек"
+                        visible: Config.clockEnabled
+                        label: "В «Витрине»"
+                        checked: Config.clockShowStage
+                        onToggled: c => Config.clockShowStage = c
+                    }
+                    SettingSwitch {
+                        visible: Config.clockEnabled
+                        label: "В «Обложках»"
                         checked: Config.clockShowCovers
                         onToggled: c => Config.clockShowCovers = c
                     }
                     SettingSwitch {
+                        visible: Config.clockEnabled
                         label: "Когда на фоне клип"
                         checked: Config.clockShowClip
                         onToggled: c => Config.clockShowClip = c
@@ -446,7 +460,7 @@ Glass {
                         icon: "refresh"
                         label: "Вернуть часы на место"
                         onClicked: {
-                            for (const k of ["Lyrics", "Covers", "Clip"]) { Config["clock" + k + "X"] = -1; Config["clock" + k + "Y"] = -1; }
+                            for (const k of ["Lyrics", "Stage", "Covers", "Clip"]) { Config["clock" + k + "X"] = -1; Config["clock" + k + "Y"] = -1; }
                         }
                     }
 
@@ -613,6 +627,28 @@ Glass {
                     }
                 }
 
+                Account {
+                    platform: "local"
+                    name: "Мои файлы"
+                    linked: Accounts.localStatus === "ok" && Accounts.localTracks.length > 0
+                    info: Accounts.localStatus === "checking" ? "Ищу музыку в папках…"
+                        : Accounts.localStatus === "error" ? "Не получилось прочитать файлы (нужен ffmpeg)"
+                        : Accounts.localTracks.length ? Accounts.localTracks.length + " треков · " + Accounts.localFolders.join(", ")
+                        : Accounts.localFolders.length ? "В " + Accounts.localFolders.join(", ") + " музыки нет"
+                        : "Папка не найдена"
+                    Note { text: "Свои mp3, flac, m4a, ogg, opus… с тегами и обложками. Играет сам Afterglow, в поиске они в библиотеке под любой площадкой. Пусто — папка «Музыка»; несколько папок — через «;»." }
+                    Field {
+                        placeholder: "Папка «Музыка»"
+                        text: Config.musicFolders
+                        onAccepted: t => Config.musicFolders = t
+                    }
+                    Chips {
+                        options: [["scan", Accounts.localStatus === "checking" ? "Ищу…" : "Пересканировать"]]
+                        value: ""
+                        onPicked: Accounts.loadLocal()
+                    }
+                }
+
                 Repeater {
                     model: [
                         ["yandex", "Яндекс Музыка", "https://music.yandex.ru", "приложение Яндекс Музыки или вкладка music.yandex.ru"],
@@ -646,6 +682,20 @@ Glass {
                 spacing: 6
                 visible: root.tab === "player"
 
+                // Windows host: an ordinary window, or drawn on the desktop under the icons.
+                SettingHeading { visible: Platform.canWallpaper; text: "Где показывать" }
+                Segments {
+                    visible: Platform.canWallpaper
+                    width: parent.width
+                    options: [["window", "Окно"], ["wallpaper", "Обои рабочего стола"]]
+                    value: Platform.wallpaper ? "wallpaper" : "window"
+                    onPicked: v => Platform.setWallpaper(v === "wallpaper")
+                }
+                Note {
+                    visible: Platform.canWallpaper && Platform.wallpaper
+                    text: "В режиме обоев управление — из значка в трее, медиаклавишами и командами afterglow toggle / next / window."
+                }
+
                 SettingHeading { text: "Плеер по умолчанию" }
                 Note { text: "Когда ничего не играет, Afterglow показывает этот плеер, а кнопка Play запускает его." }
                 Chips {
@@ -653,6 +703,18 @@ Glass {
                               ["vk", "VK Музыка"], ["soundcloud", "SoundCloud"], ["afterglow", "Своя очередь"]]
                     value: Config.defaultPlayer
                     onPicked: v => Config.defaultPlayer = v
+                }
+
+                SettingHeading { text: "Облегчённый режим" }
+                Note {
+                    text: "Без искр, цвета подсветки не бегут, спектр читается реже, клипы не грузятся (на фоне обложка). "
+                        + "Подсветка и так не рисуется, пока на её мониторе открыто полноэкранное окно."
+                        + (Power.light ? "<br><b>Сейчас включён: " + Power.reason + ".</b>" : "")
+                }
+                Chips {
+                    options: [["auto", "На батарее и в энергосбережении"], ["on", "Всегда"], ["off", "Никогда"]]
+                    value: Config.lightMode
+                    onPicked: v => Config.lightMode = v
                 }
 
                 SettingHeading { text: "Клип на фоне" }

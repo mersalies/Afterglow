@@ -39,10 +39,10 @@ Item {
             readonly property bool past: Lyrics.synced && index < Lyrics.index
 
             width: list.width
-            height: text.implicitHeight
+            height: karaoke.implicitHeight + (adlibText.visible ? adlibText.implicitHeight + 2 : 0)
 
             KaraokeLine {
-                id: text
+                id: karaoke
                 width: parent.width
                 text: line.modelData.text
                 active: line.current || !Lyrics.synced
@@ -56,6 +56,21 @@ Item {
                 Behavior on opacity { NumberAnimation { duration: Theme.slow } }
             }
 
+            // The line's adlibs, small and slanted under it.
+            Text {
+                id: adlibText
+                anchors.top: karaoke.bottom
+                anchors.topMargin: 2
+                x: root.fontSize * 0.4
+                visible: (line.modelData.adlib ?? "") !== ""
+                text: line.modelData.adlib ?? ""
+                font.family: Theme.font
+                font.pixelSize: root.fontSize * 0.55
+                font.italic: true
+                color: line.current ? Qt.lighter(Player.accent, 1.25) : Theme.textTertiary
+                opacity: karaoke.opacity
+            }
+
             MouseArea {
                 anchors.fill: parent
                 enabled: Lyrics.synced && Player.canSeek
@@ -63,6 +78,13 @@ Item {
                 onClicked: Player.setPosition(line.modelData.time)
             }
         }
+    }
+
+    // Seconds to the next line during an instrumental stretch, under the active line.
+    InterludeNote {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: list.height * 0.38 - height - root.fontSize * 0.5
+        fontSize: root.fontSize * 0.8
     }
 
     // Soft fade at the top and bottom of the scroll area.

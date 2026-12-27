@@ -77,14 +77,6 @@ Glass {
             });
         });
     }
-    function shuffled(list) {
-        const a = list.slice();
-        for (let i = a.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [a[i], a[j]] = [a[j], a[i]];
-        }
-        return a;
-    }
     readonly property string emptyText: {
         if (service === "soundcloud")
             return !Accounts.scName ? "Укажи свой профиль SoundCloud в настройках, во вкладке «Аккаунты»: здесь появятся твои лайки и альбомы."
@@ -303,8 +295,10 @@ Glass {
                     x: 4
                     spacing: 6
                     visible: (Spotify.openList?.uri ?? "") !== ""
-                    Pill { icon: "play"; label: "Играть"; onClicked: Spotify.playContext(Spotify.openList.uri, false) }
-                    Pill { icon: "refresh"; label: "Перемешать"; onClicked: Spotify.playContext(Spotify.openList.uri, true) }
+                    // This list is what plays now.
+                    readonly property bool here: Queue.spotifyLeads && (Spotify.context?.uri ?? "") !== "" && Spotify.context.uri === Spotify.openList?.uri
+                    Pill { icon: "play"; label: "Играть"; lit: pills.here && Player.canShuffle && !Player.shuffle; onClicked: Spotify.playContext(Spotify.openList.uri, false, Spotify.openList.name) }
+                    Pill { icon: "shuffle"; label: "Перемешать"; lit: pills.here && Player.shuffle; onClicked: Spotify.playContext(Spotify.openList.uri, true, Spotify.openList.name) }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: (Spotify.openList?.tracks?.length ?? 0) > 0
@@ -337,12 +331,12 @@ Glass {
                         nextable: true
                         onQueued: Queue.add(modelData)
                         onQueuedNext: Queue.addNext(modelData)
-                        // With nothing queued, play inside the playlist so Spotify carries
-                        // on through it; with a queue, play just this track and keep the queue.
+                        // Play inside the playlist so Spotify carries on through it; the
+                        // queue steps aside (it waits in "Далее").
                         onClicked: {
                             const ctx = Spotify.openList?.uri ?? "";
-                            if (Queue.items.length === 0 && ctx && Spotify.connected) {
-                                Queue.release();
+                            if (ctx && Spotify.connected) {
+                                Queue.park();
                                 Spotify.play(modelData.uri, ctx);
                             } else {
                                 Queue.playNow(modelData);
@@ -461,7 +455,7 @@ Glass {
                     readonly property bool hasTracks: (root.openList?.tracks?.length ?? 0) > 0
                     visible: hasTracks
                     Pill { icon: "play"; label: "Играть"; onClicked: Queue.playAll(root.openList.tracks) }
-                    Pill { icon: "refresh"; label: "Перемешать"; onClicked: Queue.playAll(root.shuffled(root.openList.tracks)) }
+                    Pill { icon: "shuffle"; label: "Перемешать"; onClicked: Queue.playAll(root.openList.tracks, true) }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: (root.openList?.tracks?.length ?? 0) + (root.openList?.more ? "…" : "")

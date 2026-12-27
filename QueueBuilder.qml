@@ -27,6 +27,8 @@ Item {
     // The closed bar, in our coordinates.
     property real dockX: 0
     property real dockY: height - 160
+    // The dock follows the bar at once (while blocks are being dragged), no easing.
+    property bool instant: false
     property real dockW: 520
     property real dockH: 44
     // No bar while closed (the stage view opens the sheet from a round button).
@@ -79,7 +81,24 @@ Item {
         if (scHist.length)
             out.push({ group: "SoundCloud", kind: "list", id: "sc-history", title: "Из истории", sub: scHist.length + " треков",
                        art: scHist[0].art, platform: "soundcloud", tracks: scHist });
-        return out.filter(t => t.platform === Catalog.platform);
+        // The user's own files show under every platform: all of them, then one tile per album.
+        const mine = Accounts.localTracks;
+        if (mine.length) {
+            out.push({ group: "Мои файлы", kind: "list", id: "local-all", title: "Все мои треки", sub: mine.length + " треков",
+                       art: mine.find(t => t.art)?.art ?? "", platform: "local", tracks: mine });
+            const albums = new Map();
+            for (const t of mine) {
+                const k = (t.albumArtist || t.artist) + "\u0001" + t.album;
+                if (!albums.has(k)) albums.set(k, []);
+                albums.get(k).push(t);
+            }
+            if (albums.size > 1)
+                for (const [k, list] of albums)
+                    out.push({ group: "Мои файлы", kind: "list", id: "local-" + k, title: list[0].album || "Без альбома",
+                               sub: list[0].albumArtist || list[0].artist || list.length + " треков",
+                               art: list.find(t => t.art)?.art ?? "", platform: "local", tracks: list });
+        }
+        return out.filter(t => t.platform === Catalog.platform || t.platform === "local");
     }
 
     // ---- For you (empty query, under the library)
@@ -118,15 +137,6 @@ Item {
             if (t === Catalog.ticket && Catalog.album)
                 Catalog.album = Object.assign({}, Catalog.album, { tracks, loading: false });
         });
-    }
-
-    function shuffled(list) {
-        const a = list.slice();
-        for (let i = a.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [a[i], a[j]] = [a[j], a[i]];
-        }
-        return a;
     }
 
     // A click outside the open sheet folds it back. Nothing is dimmed, and the
@@ -626,8 +636,8 @@ Item {
                 }
                 Action {
                     width: playButtons.wide ? (hero.width - 32 - 10) * 0.56 : hero.width - 48
-                    icon: "refresh"; label: "Перемешать"
-                    onClicked: { Queue.playAll(root.shuffled(hero.tracks)); root.hide(); }
+                    icon: "shuffle"; label: "Перемешать"
+                    onClicked: { Queue.playAll(hero.tracks, true); root.hide(); }
                 }
             }
             Row {
@@ -651,8 +661,8 @@ Item {
         y: root.open ? root.dockY + root.dockH - openH : root.dockY
         width: root.open ? openW : root.dockW
         height: root.open ? openH : root.dockH
-        Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+        Behavior on x { enabled: !root.instant; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: !root.instant; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         Behavior on width { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         Behavior on height { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         radius: root.open ? 24 : height / 2
@@ -712,8 +722,8 @@ Item {
                     }
                     Action {
                         visible: (albumView.album?.uri ?? "") !== "" && albumView.album?.platform === "spotify"
-                        icon: "refresh"; label: "В Spotify"
-                        onClicked: { Spotify.playContext(albumView.album.uri, true); root.hide(); }
+                        icon: "play"; label: "В Spotify"
+                        onClicked: { Spotify.playContext(albumView.album.uri, false, albumView.album.title); root.hide(); }
                     }
                 }
 
@@ -1162,10 +1172,10 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !input.text
                         text: root.open ? "Артист, альбом или трек в " + Catalog.platformName(Catalog.platform) + " — или вставь ссылку"
-                            : Queue.items.length > 0 ? "Далее: " + Queue.items[0].title + (Queue.items[0].artist ? " — " + Queue.items[0].artist : "")
+                            : Queue.upcoming.length > 0 ? "Далее: " + Queue.upcoming[0].title + (Queue.upcoming[0].artist ? " — " + Queue.upcoming[0].artist : "")
                             : "Поиск в " + Catalog.platformName(Catalog.platform)
                         font: input.font
-                        color: !root.open && Queue.items.length > 0 ? Theme.textSecondary : Theme.textTertiary
+                        color: !root.open && Queue.upcoming.length > 0 ? Theme.textSecondary : Theme.textTertiary
                         elide: Text.ElideRight
                         width: parent.width
                     }

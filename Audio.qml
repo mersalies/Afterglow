@@ -22,12 +22,13 @@ Singleton {
     // when it is allowed to shine without the window.
     readonly property bool wanted: Player.isPlaying
         && (AppWindow.visibleNow || (Config.glowEnabled && !Config.glowFollowsWindow))
-    readonly property string confPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/afterglow-cava.conf"
+    readonly property string confPath: Platform.runtimeDir + "/afterglow-cava.conf"
 
     readonly property string conf: [
         "[general]",
         "bars = " + bars,
-        "framerate = 45",
+        // Light mode reads the spectrum less often.
+        "framerate = " + (Power.light ? 20 : 45),
         "autosens = 1",
         "lower_cutoff_freq = 40",
         "higher_cutoff_freq = 12000",
@@ -51,7 +52,9 @@ Singleton {
     Process {
         id: cava
         running: root.wanted
-        command: ["sh", "-c", 'printf "%s" "$1" > "$2" && exec cava -p "$2"', "sh", root.conf, root.confPath]
+        // Windows: loopback capture in sysutil.py prints the same "v;v;...;" lines as cava.
+        command: Platform.windows ? Platform.sys(["spectrum", String(root.bars)], false)
+            : ["sh", "-c", 'printf "%s" "$1" > "$2" && exec cava -p "$2"', "sh", root.conf, root.confPath]
         stdout: SplitParser {
             onRead: line => {
                 const parts = line.split(";");
@@ -87,6 +90,9 @@ Singleton {
         interval: 2000
         onTriggered: if (root.wanted) cava.running = true
     }
+
+    // A new frame rate needs a new cava (the restart timer brings it back).
+    onConfChanged: if (cava.running) cava.running = false
 
     onWantedChanged: if (!wanted) {
         levels = new Array(bars).fill(0);

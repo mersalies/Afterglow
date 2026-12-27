@@ -10,14 +10,23 @@ Glass {
     property bool compact: false
     signal sourceClicked
     signal styleClicked
+    signal fxClicked
+    signal viewClicked
     signal glowClicked
     signal settingsClicked
     readonly property alias styleButton: styleBtn
     readonly property alias sourceButton: sourceBtn
-    readonly property bool roomy: !compact && width > 900
+    readonly property bool roomy: !compact && width > 980
+    // Narrow: the least used buttons go, so nothing runs into anything.
+    readonly property bool tight: width < (compact ? 640 : 820)
+    // What is left between the transport and the buttons on the right.
+    readonly property real middle: tail.x - controls.x - controls.width
 
     radius: height / 2
     height: compact ? 52 : 64
+    // A shade darker than the other glass, so the controls stand out on any backdrop.
+    color: Qt.rgba(0, 0, 0, 0.42)
+    border.color: Qt.rgba(1, 1, 1, 0.14)
 
     // Wheel over the bar: volume.
     WheelHandler {
@@ -118,12 +127,13 @@ Glass {
         anchors.leftMargin: root.compact ? 8 : 14
         anchors.verticalCenter: parent.verticalCenter
         size: root.compact ? 30 : 36
+        withShuffle: true
     }
 
     // Full: progress with times
     Item {
         id: progress
-        visible: !root.compact
+        visible: !root.compact && root.middle > 190
         anchors.left: controls.right
         anchors.leftMargin: 18
         anchors.right: tail.left
@@ -168,7 +178,7 @@ Glass {
     // Compact: mini now-playing with a hairline progress you can click to seek
     Item {
         id: mini
-        visible: root.compact
+        visible: root.compact && root.middle > 57
         anchors.left: controls.right
         anchors.leftMargin: 12
         anchors.right: tail.left
@@ -182,17 +192,16 @@ Glass {
             height: 36
             radius: 7
             color: Qt.rgba(1, 1, 1, 0.1)
-            Image {
+            RemoteImage {
                 anchors.fill: parent
-                source: Player.localArt || Player.artUrl
+                art: Player.localArt || Player.artUrl
                 sourceSize.width: 72
                 sourceSize.height: 72
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
             }
         }
 
         Column {
+            visible: mini.width > 80
             anchors.left: miniArt.right
             anchors.leftMargin: 10
             anchors.right: parent.right
@@ -271,6 +280,22 @@ Glass {
             onClicked: root.styleClicked()
         }
         IconButton {
+            visible: Desk.available
+            icon: "moon"
+            size: root.compact ? 34 : 38
+            toggled: Desk.cleared
+            tooltip: Desk.cleared ? "Вернуть окна (D)" : "Чистый стол: убрать остальные окна (D)"
+            onClicked: Desk.toggle()
+        }
+        IconButton {
+            visible: !root.tight
+            icon: "fx"
+            size: root.compact ? 34 : 38
+            toggled: LocalPlayer.fx !== "none"
+            tooltip: LocalPlayer.fx !== "none" ? "Звуковой эффект: " + LocalPlayer.effect(LocalPlayer.fx)[1] : "Звуковые эффекты"
+            onClicked: root.fxClicked()
+        }
+        IconButton {
             icon: "library"
             size: root.compact ? 34 : 38
             toggled: Config.showLibrary
@@ -280,8 +305,23 @@ Glass {
         IconButton {
             icon: "covers"
             size: root.compact ? 34 : 38
-            tooltip: "Режим: " + Config.viewName(Config.view) + ". Сменить (V)"
-            onClicked: Config.cycleView()
+            tooltip: "Вид: " + Config.viewName(Config.view) + " (V — следующий)"
+            onClicked: root.viewClicked()
+        }
+        // Arrange the blocks: only the two floating views have them.
+        IconButton {
+            readonly property bool can: Config.view !== "covers"
+            visible: !root.tight
+            icon: "move"
+            size: root.compact ? 34 : 38
+            opacity: can ? 1 : 0.35
+            toggled: Config.editLayout
+            tooltip: !can ? "Двигать блоки можно в «Сцене» и «Витрине»"
+                : Config.editLayout ? "Закончить: блоки останутся на местах" : "Двигать блоки: место, наклон, размер"
+            onClicked: {
+                if (can) Config.editLayout = !Config.editLayout;
+                else Spotify.say("Двигать блоки можно в «Сцене» и «Витрине» — выбери вид кнопкой рядом");
+            }
         }
 
         Rectangle {

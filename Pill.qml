@@ -6,12 +6,15 @@ Rectangle {
 
     property string icon
     property string label
+    property bool lit: false      // on: tinted with the cover's colour
     signal clicked
 
     height: 32
     width: row.implicitWidth + 24
     radius: 16
-    color: area.containsMouse ? Theme.pressed : Theme.hover
+    color: lit ? Qt.rgba(Player.accent.r, Player.accent.g, Player.accent.b, area.containsMouse ? 0.5 : 0.36)
+        : area.containsMouse ? Theme.pressed : Theme.hover
+    Behavior on color { ColorAnimation { duration: Theme.quick } }
 
     Row {
         id: row

@@ -14,12 +14,11 @@ Item {
     readonly property real ringR: d / 2 + 12
     readonly property color glow: Qt.lighter(Player.accent, 1.2)
 
-    readonly property bool ownQueue: Queue.items.length > 0
+    readonly property bool ownQueue: Queue.ownNext
     // Everything that can stand around the ring; seven show at a time, the
     // wheel turns the fan through the rest.
     readonly property var all: {
-        const next = ownQueue ? Queue.items
-            : Spotify.connected && Player.source === "spotify" ? Spotify.queue : [];
+        const next = Queue.upcoming;
         if (next.length) return next.slice(0, 40).map((t, i) => ({ t, kind: ownQueue ? "queue" : "next", i }));
         return History.tracks.filter(t => !(t.title === Player.title && t.artist === Player.artist))
             .slice(0, 40).map((t, i) => ({ t, kind: "past", i }));
@@ -284,13 +283,11 @@ Item {
                 height: spoke.size
                 radius: 7
                 color: Qt.rgba(1, 1, 1, 0.12)
-                Image {
+                RemoteImage {
                     anchors.fill: parent
-                    source: spoke.modelData.t.art || ""
+                    art: spoke.modelData.t.art || ""
                     sourceSize.width: 96
                     sourceSize.height: 96
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
                 }
             }
             Text {
@@ -318,7 +315,7 @@ Item {
                     onTapped: {
                         const m = spoke.modelData;
                         if (m.kind === "queue") Queue.playAt(m.i);
-                        else if (m.kind === "next") Queue.playNow(m.t);
+                        else if (m.kind === "next") Spotify.playNext(m.t);
                         else History.play(m.t);
                     }
                 }

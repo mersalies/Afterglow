@@ -9,7 +9,8 @@ import Quickshell.Wayland
 PanelWindow {
     id: win
 
-    required property ShellScreen modelData
+    // A ShellScreen under Quickshell, a Qt screen under the Windows host.
+    required property var modelData
     screen: modelData
 
     anchors { top: true; bottom: true; left: true; right: true }
@@ -24,6 +25,17 @@ PanelWindow {
     readonly property bool shown: Config.glowEnabled && Player.hasPlayer
         && (Player.isPlaying || Config.glowWhenPaused)
         && AppWindow.glowsOn(modelData)
+        && !(Config.glowOffScreens ?? []).includes(modelData.name)
+        // Behind a fullscreen window nobody sees it: stop drawing (unless asked to stay on top).
+        && (Config.glowAboveFullscreen || !AppWindow.fullscreenOn(modelData))
+
+    // Part of the edge that is lit (shader `sides`), and which spark segments throw.
+    readonly property int sides: ({ bottom: 1, top: 2, corners: 3 })[Config.glowSides] ?? 0
+    function sparksAt(direction) {
+        // Sparks along the lit edges only; corners light too little edge for them.
+        if (Power.light) return false;   // light mode: no sparks
+        return sides === 0 || (sides === 1 && direction === 270) || (sides === 2 && direction === 90);
+    }
     visible: shown || light.opacity > 0.01
 
     // Brightness: 1.0 in the settings is 12% brighter than the original look.
@@ -37,13 +49,28 @@ PanelWindow {
     property real flash: 0
     NumberAnimation on flash { id: flashDecay; to: 0; duration: 520; easing.type: Easing.OutCubic; running: false }
 
-    // The two-colour split slowly travels around the screen.
+    // Paused with "glow when paused" on: once the last sparks and the beat flash
+    // have died away the light holds still and nothing is redrawn until play.
+    property bool resting: false
+    Timer {
+        interval: 2500
+        running: win.visible && !Player.isPlaying
+        onTriggered: win.resting = true
+    }
+    Connections {
+        target: Player
+        function onIsPlayingChanged() { if (Player.isPlaying) win.resting = false }
+    }
+
+    // The two-colour split slowly travels around the screen; on pause it stops where it is.
     property real phase: 0
     NumberAnimation on phase {
         from: 0; to: 1
         duration: 14000 / Math.max(0.2, Config.glowSpeed)
         loops: Animation.Infinite
         running: win.visible
+        // Light mode: the colours hold still too; the line still breathes with the bass.
+        paused: running && (!Player.isPlaying || Power.light)
     }
 
     readonly property color colorA: Player.accent
@@ -69,7 +96,7 @@ PanelWindow {
             win.flash = Math.min(0.7, 0.25 + strength * 0.4) * win.react;
             flashDecay.restart();
             const n = Math.round((2 + strength * 5) * Config.glowSparks);
-            if (n > 0) for (const e of emitters.children) e.burst(n);
+            if (n > 0) for (const e of emitters.children) if (win.sparksAt(e.direction)) e.burst(n);
         }
     }
 
@@ -90,6 +117,7 @@ PanelWindow {
         property real phase: win.phase
         property color colorA: win.colorA
         property color colorB: win.colorB
+        property real sides: win.sides
         Behavior on colorA { ColorAnimation { duration: 1200 } }
         Behavior on colorB { ColorAnimation { duration: 1200 } }
 
@@ -101,6 +129,7 @@ PanelWindow {
     ParticleSystem {
         id: sparks
         running: win.visible
+        paused: running && (win.resting || Power.light)
     }
 
     ImageParticle {
@@ -146,13 +175,13 @@ PanelWindow {
         readonly property real band: 3
 
         // t: 0.5 = right middle, 0.75 = bottom middle, 0 = left middle, 0.25 = top middle
-        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0; rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.20; direction: 90;  x: 0; y: 0; width: parent.width / 2; height: emitters.band }
-        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0; rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.30; direction: 90;  x: parent.width / 2; y: 0; width: parent.width / 2; height: emitters.band }
-        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0; rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.45; direction: 180; x: parent.width - emitters.band; y: 0; width: emitters.band; height: parent.height / 2 }
-        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0; rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.55; direction: 180; x: parent.width - emitters.band; y: parent.height / 2; width: emitters.band; height: parent.height / 2 }
-        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0; rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.70; direction: 270; x: parent.width / 2; y: parent.height - emitters.band; width: parent.width / 2; height: emitters.band }
-        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0; rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.80; direction: 270; x: 0; y: parent.height - emitters.band; width: parent.width / 2; height: emitters.band }
-        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0; rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.95; direction: 0;   x: 0; y: parent.height / 2; width: emitters.band; height: parent.height / 2 }
-        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0; rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.05; direction: 0;   x: 0; y: 0; width: emitters.band; height: parent.height / 2 }
+        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0 && win.sparksAt(direction); rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.20; direction: 90;  x: 0; y: 0; width: parent.width / 2; height: emitters.band }
+        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0 && win.sparksAt(direction); rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.30; direction: 90;  x: parent.width / 2; y: 0; width: parent.width / 2; height: emitters.band }
+        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0 && win.sparksAt(direction); rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.45; direction: 180; x: parent.width - emitters.band; y: 0; width: emitters.band; height: parent.height / 2 }
+        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0 && win.sparksAt(direction); rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.55; direction: 180; x: parent.width - emitters.band; y: parent.height / 2; width: emitters.band; height: parent.height / 2 }
+        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0 && win.sparksAt(direction); rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.70; direction: 270; x: parent.width / 2; y: parent.height - emitters.band; width: parent.width / 2; height: emitters.band }
+        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0 && win.sparksAt(direction); rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.80; direction: 270; x: 0; y: parent.height - emitters.band; width: parent.width / 2; height: emitters.band }
+        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0 && win.sparksAt(direction); rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.95; direction: 0;   x: 0; y: parent.height / 2; width: emitters.band; height: parent.height / 2 }
+        EdgeEmitter { glow: win; system: sparks; ambient: win.shown && Player.isPlaying && Config.glowSparks > 0 && win.sparksAt(direction); rate: 1.6 * Config.glowSparks; sizeScale: Config.glowSparkSize; at: 0.05; direction: 0;   x: 0; y: 0; width: emitters.band; height: parent.height / 2 }
     }
 }

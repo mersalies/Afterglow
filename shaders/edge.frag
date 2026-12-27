@@ -3,7 +3,8 @@
 // screen edge, with a narrow halo inwards. Two colours share the perimeter; where
 // they meet the light dims softly. `phase` turns the split around the screen and
 // sends three bright streaks running along the line; `pulse` (bass) and `flash`
-// (beats) brighten the line, and only slightly widen the halo.
+// (beats) brighten the line, and only slightly widen the halo. `sides` keeps the
+// light to part of the edge: 0 all round, 1 bottom, 2 top, 3 the four corners.
 
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
@@ -22,6 +23,7 @@ layout(std140, binding = 0) uniform buf {
     float gain;
     vec4 colorA;
     vec4 colorB;
+    float sides;
 };
 
 const float TAU = 6.28318530718;
@@ -57,6 +59,14 @@ void main() {
     glow *= mix(dim, 1.0, 0.5 * streak);
 
     vec3 rgb = mix(col, vec3(1.0), (0.3 + 0.4 * streak) * core * dim);
+    // Which part of the edge is lit; elsewhere the light fades out softly.
+    vec2 q = p / c;   // -1..1, y down
+    float keep = 1.0;
+    if (sides > 0.5 && sides < 1.5) keep = smoothstep(0.35, 0.85, q.y);
+    else if (sides > 1.5 && sides < 2.5) keep = smoothstep(0.35, 0.85, -q.y);
+    else if (sides > 2.5) keep = smoothstep(0.55, 0.85, min(abs(q.x), abs(q.y)));
+    glow *= keep;
+
     float a = clamp(glow * gain, 0.0, 1.0);
     fragColor = vec4(rgb * a, a) * qt_Opacity;
 }

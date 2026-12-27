@@ -23,6 +23,8 @@ Singleton {
     property var playlists: []   // [{ id, name, image, count, uri }]
     property var liked: []
     property var queue: []
+    // Where Spotify is playing from: { uri, name }, null when unknown or a lone track.
+    property var context: null
     property var openList: null  // { id, name, uri, tracks, loading, message }
     // Short confirmation shown above the transport bar.
     property string notice: ""
@@ -42,7 +44,7 @@ Singleton {
 
     Process {
         id: tokenProc
-        command: ["python3", root.helper, "token"]
+        command: Platform.py(root.helper, ["token"])
         property string out: ""
         stdout: SplitParser { onRead: line => tokenProc.out = line.trim() }
         onExited: code => {
@@ -86,7 +88,7 @@ Singleton {
 
     Process {
         id: loginProc
-        command: ["python3", root.helper, "login", Config.spotifyClientId]
+        command: Platform.py(root.helper, ["login", Config.spotifyClientId])
         property string err: ""
         stderr: SplitParser { onRead: line => loginProc.err += (loginProc.err ? "\n" : "") + line }
         onExited: code => {
@@ -109,12 +111,13 @@ Singleton {
         playlists = [];
         liked = [];
         queue = [];
+        context = null;
         openList = null;
     }
 
     Process {
         id: logoutProc
-        command: ["python3", root.helper, "logout"]
+        command: Platform.py(root.helper, ["logout"])
     }
 
     // ---- Web API
@@ -160,26 +163,22 @@ Singleton {
 
     function api(method, path, body, cb, retried) {
         if (isBlocked(path)) { if (cb) Qt.callLater(() => cb(429, null)); return; }
-        const xhr = new XMLHttpRequest();
-        xhr.onreadystatechange = () => {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return;
-            if (xhr.status === 401 && !retried) {
+        const headers = { "Authorization": "Bearer " + token };
+        if (body) headers["Content-Type"] = "application/json";
+        Net.request({
+            method, headers,
+            url: path.startsWith("http") ? path : "https://api.spotify.com/v1" + path,
+            body: body ? JSON.stringify(body) : null
+        }, (status, text, retryAfter) => {
+            if (status === 401 && !retried) {
                 fetchToken(() => api(method, path, body, cb, true));
                 return;
             }
-            if (xhr.status === 429) block(path, parseInt(xhr.getResponseHeader("Retry-After")));
+            if (status === 429) block(path, parseInt(retryAfter));
             let data = null;
-            try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (e) {}
-            if (cb) cb(xhr.status, data);
-        };
-        xhr.open(method, path.startsWith("http") ? path : "https://api.spotify.com/v1" + path);
-        xhr.setRequestHeader("Authorization", "Bearer " + token);
-        if (body) {
-            xhr.setRequestHeader("Content-Type", "application/json");
-            xhr.send(JSON.stringify(body));
-        } else {
-            xhr.send();
-        }
+            try { data = text ? JSON.parse(text) : null; } catch (e) {}
+            if (cb) cb(status, data);
+        });
     }
 
     function trackFrom(t) {
@@ -188,6 +187,7 @@ Singleton {
         return {
             title: t.name || "",
             artist: t.artists ? t.artists.map(a => a.name).join(", ") : (t.show?.name ?? ""),
+            lead: t.artists?.[0]?.name ?? "",
             album: t.album?.name ?? "",
             art: (images[1] ?? images[0])?.url ?? "",
             uri: t.uri || "",
@@ -207,7 +207,7 @@ Singleton {
     // once from disk, and the liked songs (thousands, dozens of requests) are only
     // fetched again when Spotify reports a different count or newest song.
 
-    readonly property string cachePath: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/afterglow/spotify.json"
+    readonly property string cachePath: Platform.cacheDir + "/spotify.json"
     property bool cacheLoaded: false
     FileView {
         id: cacheFile
@@ -238,7 +238,7 @@ Singleton {
     }
     Process {
         id: mkCacheDir
-        command: ["mkdir", "-p", root.cachePath.replace(/\/[^/]*$/, "")]
+        command: Platform.mkdirCmd(root.cachePath.replace(/\/[^/]*$/, ""))
         onExited: cacheFile.setText(JSON.stringify({ userId: root.userId, liked: root.liked, playlists: root.playlists,
                                                       albums: root.albums, blocked: root.blocked }))
     }
@@ -385,6 +385,28 @@ Singleton {
             }
             else if (code === 204) queue = [];
         });
+        // What the queue comes from: the user may have started it in the Spotify app.
+        api("GET", "/me/player/currently-playing", null, (code, d) => {
+            if (code === 204 || (code === 200 && !d?.context)) { context = null; return; }
+            if (code !== 200) return;
+            const uri = d.context.uri ?? "";
+            if (context?.uri === uri) return;
+            context = uri ? { uri, name: contextName(uri) } : null;
+        });
+    }
+
+    // A readable name for a context URI, from what Afterglow already knows.
+    function contextName(uri, fallback) {
+        if (!uri) return "";
+        if (uri === likedUri || /:collection(:tracks)?$/.test(uri)) return "Любимые треки";
+        const pl = playlists.find(p => p.uri === uri);
+        if (pl) return pl.name;
+        if (openList?.uri === uri) return openList.name;
+        if (fallback) return fallback;
+        return uri.includes(":album:") ? "Альбом" : uri.includes(":artist:") ? "Исполнитель" : "Плейлист";
+    }
+    function setContext(uri, name) {
+        context = uri ? { uri, name: contextName(uri, name) } : null;
     }
 
     function open(pl) {
@@ -422,17 +444,77 @@ Singleton {
 
     // Play a whole playlist (or liked songs) in Spotify, optionally shuffled.
     // Works for playlists whose tracks the API will not list.
-    function playContext(contextUri, shuffle) {
+    // In order it starts on the first track; shuffled, on a random one (Spotify alone
+    // tends to start on the first).
+    function playContext(contextUri, shuffle, name) {
         if (!contextUri) return;
-        Queue.release();
+        Queue.park();
+        setContext(contextUri, name);
+        wishShuffle(shuffle);
         if (!connected) { playViaApp(contextUri); return; }
         const t = ++playTicket;
+        const body = { context_uri: contextUri };
+        const n = contextSize(contextUri);
+        if (!shuffle) body.offset = { position: 0 };
+        else if (n > 1) body.offset = { position: Math.floor(Math.random() * n) };
         pickDevice(id => {
             if (t !== playTicket) return;
             const dev = id ? "&device_id=" + id : "";
             api("PUT", "/me/player/shuffle?state=" + (shuffle ? "true" : "false") + dev, null,
-                () => sendPlay({ context_uri: contextUri }, contextUri));
+                () => { if (t === playTicket) sendPlay(body, contextUri); });
         });
+    }
+    // Spotify may ignore the shuffle request (no active device yet, a slow start) and
+    // carry on the old way: once it plays, ask what it really does and set it again
+    // until it agrees. The player's own `shuffle` is no proof: it shows what we wrote
+    // before Spotify has answered. null = nothing asked, or done.
+    property var shuffleWish: null
+    function wishShuffle(on) {
+        shuffleWish = on;
+        wishCheck.sets = 0;
+        wishCheck.ticks = 0;
+        wishCheck.restart();
+    }
+    Timer {
+        id: wishCheck
+        property int sets: 0
+        property int ticks: 0
+        interval: 1500
+        onTriggered: {
+            const want = root.shuffleWish, p = Player.playerFor("spotify");
+            if (want === null) return;
+            // Up to a minute for an app that is only starting.
+            if (Queue.active || ++ticks > 40 || sets >= 4) { root.shuffleWish = null; return; }
+            if (root.waiting !== null || !p?.isPlaying) { restart(); return; }
+            const settle = real => {
+                if (root.shuffleWish !== want) return;
+                if (real === want) { root.shuffleWish = null; return; }
+                sets++;
+                if (p?.shuffleSupported) p.shuffle = want;
+                if (root.connected) root.api("PUT", "/me/player/shuffle?state=" + want, null, null);
+                restart();
+            };
+            if (!root.connected) { settle(p.shuffle); return; }
+            root.api("GET", "/me/player", null, (code, d) => settle(code === 200 && d ? d.shuffle_state === true : p?.shuffle));
+        }
+    }
+
+    // How many tracks a context holds, when known (0 otherwise).
+    function contextSize(uri) {
+        if (uri === likedUri) return liked.length;
+        if (openList?.uri === uri && openList.tracks.length) return openList.tracks.length;
+        return playlists.find(p => p.uri === uri)?.count ?? 0;
+    }
+
+    // A track from what plays next: inside the current context, so Spotify carries on
+    // there; with no context, through Afterglow's queue.
+    function playNext(t) {
+        if (connected && context?.uri && t?.source === "spotify") {
+            Queue.park();
+            play(t.uri, context.uri);
+        } else {
+            Queue.playNow(t);
+        }
     }
 
     // ---- Where to play
@@ -464,6 +546,7 @@ Singleton {
     property int playTicket: 0
     function cancelPlay() {
         playTicket++;
+        context = null;
         waiting = null;
         devicePoll.stop();
     }
@@ -489,9 +572,20 @@ Singleton {
         launch.running = true;
         devicePoll.restart();
     }
+    // On Hyprland the app opens straight into the hidden special:spotify workspace,
+    // so it only plays: no window pops up. Toggling the special workspace "spotify"
+    // shows it. Lua-configured Hyprland takes Lua dispatchers, older ones the
+    // [rules] form; either answers "ok". Elsewhere the app opens as usual.
+    readonly property string hiddenLaunch:
+        "command -v spotify >/dev/null || { xdg-open spotify: >/dev/null 2>&1 & exit 0; }\n"
+        + "if [ -n \"$HYPRLAND_INSTANCE_SIGNATURE\" ] && command -v hyprctl >/dev/null; then\n"
+        + "  [ \"$(hyprctl dispatch 'hl.dsp.exec_cmd(\"spotify\", { workspace = \"special:spotify silent\" })' 2>&1)\" = ok ] && exit 0\n"
+        + "  [ \"$(hyprctl dispatch exec '[workspace special:spotify silent] spotify' 2>&1)\" = ok ] && exit 0\n"
+        + "fi\n"
+        + "setsid spotify >/dev/null 2>&1 &\n"
     Process {
         id: launch
-        command: ["sh", "-c", "command -v spotify >/dev/null && (setsid spotify >/dev/null 2>&1 &) || xdg-open spotify: >/dev/null 2>&1 &"]
+        command: Platform.windows ? Platform.sys(["open", "spotify:"]) : ["sh", "-c", root.hiddenLaunch]
     }
     Timer {
         id: devicePoll
@@ -517,11 +611,21 @@ Singleton {
     function play(uri, contextUri) {
         if (!uri) return;
         playTicket++;
+        setContext(contextUri);
         if (!connected) { playViaApp(uri); return; }
         sendPlay(contextUri ? { context_uri: contextUri, offset: { uri } } : { uris: [uri] }, uri);
     }
 
     function playTrack(uri) { play(uri, ""); }
+
+    // Add to Spotify's own "next up" (plays before the rest of the playlist).
+    function enqueue(t) {
+        api("POST", "/me/player/queue?uri=" + encodeURIComponent(t.uri), null, code => {
+            if (code >= 200 && code < 300) { say("Следующим в Spotify: " + t.title); refresh.restart(); }
+            else if (code === 429) say("Spotify ограничил запросы, попробуй позже");
+            else say("Spotify не добавил трек в очередь");
+        });
+    }
 
     function say(text) {
         notice = text;
@@ -554,6 +658,13 @@ Singleton {
     Connections {
         target: Player
         function onTrackUriChanged() { if (root.connected && Player.source === "spotify") refresh.restart(); }
+        // Shuffle turned on or off: what comes next is different now.
+        // Turned the other way while we were still asking: that was the user, in Spotify.
+        function onShuffleChanged() {
+            if (Player.source !== "spotify" || Queue.active) return;
+            if (root.shuffleWish !== null && Player.shuffle !== root.shuffleWish) root.shuffleWish = null;
+            if (root.connected) refresh.restart();
+        }
     }
 
     Timer {
